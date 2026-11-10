@@ -1,0 +1,195 @@
+# PoeageCRM
+
+A full-scale, dark-themed CRM built with **React 18 + TypeScript + Tailwind CSS + Firebase**.
+
+---
+
+## Features
+
+| Module | Features |
+|--------|----------|
+| **Auth** | Email/password sign-in & sign-up, Firebase Auth, protected routes |
+| **Dashboard** | KPI stats, revenue chart, task breakdown pie, recent projects & tasks |
+| **Clients** | Full CRUD, status/stage badges, search/filter, detail page with contacts & linked projects |
+| **Contacts** | Per-client contacts with primary flag |
+| **Workspaces** | Company workspaces, email-verified invitations, role-aware employee and payroll access |
+| **Projects** | Full CRUD, Kanban board, table view, progress tracking, budget |
+| **Tasks** | Global Kanban + Table views, per-project tasks, priority & status filters |
+| **Billing** | Workspace-scoped invoices, printable invoice records, payment status tracking |
+| **Subscriptions** | Workspace plan requests and recurring client plans with transactional draft-invoice generation |
+| **Employees** | Card + Table views, department filter, role/salary management |
+| **Payroll** | Pay records, auto net pay calculator, status tracking, summary stats |
+
+---
+
+## Quick Start
+
+### 1. Install dependencies
+
+```bash
+npm install
+```
+
+### 2. Configure Firebase
+
+1. Go to [Firebase Console](https://console.firebase.google.com/)
+2. Create a new project (or use an existing one)
+3. Enable **Authentication** → Email/Password
+4. Enable **Firestore Database** → Start in test mode (or locked mode, then add rules)
+5. Enable **Storage** (optional for file uploads) in Firebase Console → Storage
+
+6. Copy `.env.example` to `.env.local` and fill in your credentials.
+
+- macOS/Linux:
+  ```bash
+  cp .env.example .env.local
+  ```
+- Windows PowerShell:
+  ```powershell
+  Copy-Item .env.example .env.local
+  ```
+
+7. Open `.env.local` and replace placeholder values from Firebase Console → Project Settings → General → Your apps.
+
+```env
+VITE_FIREBASE_API_KEY=AIzaSy...
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_STORAGE_BUCKET=your-project-id.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=123456789
+VITE_FIREBASE_APP_ID=1:123456789:web:abc123
+```
+
+8. Ensure `.env.local` is in `.gitignore` (it is by default). Do not commit secret keys.
+
+9. In Firebase Authentication settings, add your app's domains to **Authorized domains**. Workspace invitations require invitees to verify their email before joining.
+10. Check Firebase config in `src/lib/firebase.ts`. It reads from `import.meta.env` and falls back to dummy placeholders if missing.
+
+### 3. Deploy Firestore Rules
+
+```bash
+npm install -g firebase-tools
+firebase login
+firebase init firestore
+firebase deploy --only firestore:rules,firestore:indexes
+```
+
+The included Firestore rules scope CRM records to a company workspace. Existing records from earlier versions that do not have a `workspaceId` will not be visible under these rules. Verify their ownership and migrate them before deploying the rules to an existing production database.
+
+### Subscription behavior
+
+The workspace starts on **Starter (Free)**. The paid workspace tiers are **Growth (₹999/month)**, **Business (₹1,999/month)**, **Professional (₹3,999/month)**, and **Enterprise (custom pricing)**. Until a payment provider and trusted server-side checkout/webhook are configured, paid plan selections are recorded as pending requests and do not activate paid access or charge a customer.
+
+Recurring client plans are stored in Firestore. Generating an invoice is a manual action that atomically creates a draft invoice and advances the next billing date. It does not automatically email invoices, collect payment, or run on a schedule.
+
+### 3.1 Firebase CLI troubleshooting
+
+- If you see:
+  - `DeprecationWarning: The \'punycode\' module is deprecated.`
+  - This is a Node/Firebase CLI warning, not a blocking issue. Continue with `firebase login`.
+
+- If you see the Gemini opt-in prompt:
+  - `The Firebase CLI’s MCP server feature can optionally make use of Gemini in Firebase...`
+  - Answer `n` to skip (recommended for CI and local dev). Example:
+
+  ```bash
+  (y/n) n
+  ```
+
+- If `firebase login` throws `An unexpected error has occurred`:
+  - Run `firebase logout` then `firebase login` again.
+  - Ensure Node version is supported (>=14, <=22 for CLI).
+  - Try `npm install -g firebase-tools@latest`.
+
+### 4. Run development server
+
+```bash
+npm run dev
+```
+
+Visit [http://localhost:5173](http://localhost:5173) and create your first account.
+
+---
+
+## Project Structure
+
+```
+src/
+├── components/
+│   ├── ui/            # Reusable UI primitives (Button, Input, Modal, etc.)
+│   ├── AppLayout.tsx  # Sidebar + main layout
+│   └── Sidebar.tsx    # Navigation sidebar
+├── features/
+│   ├── auth/          # SignIn, SignUp pages
+│   ├── dashboard/     # Dashboard with charts
+│   ├── clients/       # Clients list + detail pages
+│   ├── projects/      # Projects list + detail + kanban
+│   ├── tasks/         # Global tasks kanban + table
+│   ├── employees/     # Employee directory
+│   └── payroll/       # Payroll management
+├── hooks/
+│   └── useAuthStore.ts  # Zustand auth state
+├── lib/
+│   ├── firebase.ts    # Firebase initialization
+│   └── utils.ts       # Helpers, formatters, color maps
+├── routes/
+│   └── PrivateRoute.tsx
+├── services/
+│   ├── authService.ts       # Auth operations
+│   └── firestoreService.ts  # Generic CRUD factory
+├── styles/
+│   └── globals.css
+└── types/
+    └── index.ts       # All TypeScript interfaces
+```
+
+---
+
+## Tech Stack
+
+- **React 18** + TypeScript
+- **Tailwind CSS** — dark design system with custom tokens
+- **Firebase** — Auth + Firestore (no backend required)
+- **React Router v6** — file-based routing with protected routes
+- **Zustand** — lightweight auth state management
+- **React Hook Form** — form handling + validation
+- **Recharts** — dashboard charts
+- **TanStack Query** — server state management
+- **Lucide React** — icon library
+- **date-fns** — date formatting
+
+---
+
+## Deployment
+
+### Vercel (recommended)
+```bash
+npm run build
+# Connect GitHub repo to Vercel, set env vars in Vercel dashboard
+```
+
+### Firebase Hosting
+```bash
+npm run build
+firebase init hosting
+firebase deploy
+```
+
+---
+
+## Roadmap (Next Phases)
+
+- [ ] Time tracking (timers + time entries per task)
+- [ ] Invoice generation (PDF export)
+- [ ] Payslip PDF download
+- [ ] Notifications system
+- [ ] Role-based access control (granular)
+- [ ] Gantt chart for projects
+- [ ] Email integrations
+- [ ] Mobile PWA
+
+---
+
+## License
+
+MIT — free to use and extend for your business.
