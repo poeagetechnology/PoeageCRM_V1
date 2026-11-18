@@ -39,7 +39,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/messaging',  icon: <MessageSquare size={17} />, label: 'Messaging', badge: 5 },
       { to: '/calendar',   icon: <Calendar size={17} />,      label: 'Calendar' },
-      { to: '/news',       icon: <Newspaper size={17} />,     label: 'Tech News', badge: 1 },
+      { to: '/news',       icon: <Newspaper size={17} />,     label: 'Live News' },
     ],
   },
   {

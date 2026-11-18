@@ -1,18 +1,66 @@
+
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ==========================================
+    // 1. AUTHENTICATION HELPERS
+    // ==========================================
+
     function signedIn() {
       return request.auth != null;
     }
 
+    function isSelf(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function memberPath(workspaceId, userId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/members/$(userId);
+    }
+
+    function workspacePath(workspaceId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId);
+    }
+
+    function invitePath(workspaceId, inviteId) {
+      return /databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId);
+    }
+
+    // ==========================================
+    // 2. WORKSPACE MEMBERSHIP
+    // ==========================================
+
     function isMember(workspaceId) {
       return signedIn()
-        && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+        && exists(memberPath(workspaceId, request.auth.uid));
+    }
+
+    function isMemberAfter(workspaceId, userId) {
+      return existsAfter(memberPath(workspaceId, userId));
+    }
+
+    function memberRole(workspaceId) {
+      return get(memberPath(workspaceId, request.auth.uid)).data.role;
     }
 
     function hasWorkspaceRole(workspaceId, roles) {
       return isMember(workspaceId)
-        && get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role in roles;
+        && memberRole(workspaceId) in roles;
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isMember(workspaceId)
+        && get(workspacePath(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    // ==========================================
+    // 3. ROLE PERMISSIONS
+    // ==========================================
+
+    function isAdmin(workspaceId) {
+      return hasWorkspaceRole(workspaceId, ['admin']);
     }
 
     function canManageEmployees(workspaceId) {
@@ -27,163 +75,341 @@ service cloud.firestore {
       return hasWorkspaceRole(workspaceId, ['admin', 'finance']);
     }
 
-    function acceptedWorkspaceInvite(workspaceId, userId, role, inviteId) {
-      return existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId))
-        && request.auth.token.email_verified == true
-        && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.status == 'accepted'
-        && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.expiresAt > request.time
-        && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.acceptedBy == userId
-        && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.email == request.auth.token.email
-        && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)/invites/$(inviteId)).data.role == role;
+    // ==========================================
+    // 4. INVITATION VALIDATION
+    // ==========================================
+
+    function acceptedWorkspaceInvite(
+      workspaceId,
+      userId,
+      role,
+      inviteId
+    ) {
+      return signedIn()
+        && inviteId is string
+        && existsAfter(invitePath(workspaceId, inviteId))
+        && getAfter(invitePath(workspaceId, inviteId)).data.status == 'accepted'
+        && getAfter(invitePath(workspaceId, inviteId)).data.acceptedBy == userId
+        && getAfter(invitePath(workspaceId, inviteId)).data.email == request.auth.token.email
+        && getAfter(invitePath(workspaceId, inviteId)).data.role == role
+        && getAfter(invitePath(workspaceId, inviteId)).data.expiresAt > request.time
+        && request.auth.token.email_verified == true;
     }
 
+    function isOwnerWorkspaceSetup(userId) {
+      return request.resource.data.workspaceId == userId
+        && request.resource.data.role == 'admin'
+        && (
+          !resource.data.keys().hasAny(['workspaceId'])
+          || resource.data.workspaceId == null
+          || resource.data.workspaceId == userId
+        )
+        && existsAfter(memberPath(userId, userId))
+        && getAfter(memberPath(userId, userId)).data.userId == userId
+        && getAfter(memberPath(userId, userId)).data.role == 'admin'
+        && existsAfter(workspacePath(userId))
+        && getAfter(workspacePath(userId)).data.ownerId == userId;
+    }
+
+    // ==========================================
+    // 5. USERS
+    // ==========================================
+
     match /users/{userId} {
-      allow read: if signedIn() && request.auth.uid == userId;
-      allow create: if signedIn()
-        && request.auth.uid == userId
+
+      allow get: if isSelf(userId);
+      allow list: if false;
+
+      // Create profile for workspace owner or invited user.
+      allow create: if isSelf(userId)
         && request.resource.data.uid == userId
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.role == getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)/members/$(userId)).data.role;
-      allow update: if signedIn()
-        && request.auth.uid == userId
-        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.workspaceId is string
+        && request.resource.data.role is string
         && (
-          request.resource.data.role == resource.data.role
-          || (
-            (
-              request.resource.data.role == 'admin'
-              && getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)/members/$(userId)).data.role == 'admin'
-              && getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.ownerId == userId
-            )
-            || acceptedWorkspaceInvite(
+          (
+            request.resource.data.role == 'admin'
+            && existsAfter(memberPath(
               request.resource.data.workspaceId,
-              userId,
-              request.resource.data.role,
-              request.resource.data.invitationId
-            )
+              userId
+            ))
+            && getAfter(memberPath(
+              request.resource.data.workspaceId,
+              userId
+            )).data.role == 'admin'
+            && getAfter(workspacePath(
+              request.resource.data.workspaceId
+            )).data.ownerId == userId
           )
-        )
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['displayName', 'department', 'photoURL', 'workspaceId', 'updatedAt', 'role', 'invitationId'])
-        && (
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['workspaceId'])
-          || existsAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)/members/$(userId))
+          ||
+          acceptedWorkspaceInvite(
+            request.resource.data.workspaceId,
+            userId,
+            request.resource.data.role,
+            request.resource.data.invitationId
+          )
         );
+
+      // Profile changes and authorized invitation acceptance.
+      allow update: if isSelf(userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'displayName',
+            'department',
+            'photoURL',
+            'workspaceId',
+            'updatedAt',
+            'role',
+            'invitationId'
+          ])
+        && (
+          (
+            request.resource.data.role == resource.data.role
+            && request.resource.data.workspaceId == resource.data.workspaceId
+          )
+          ||
+          acceptedWorkspaceInvite(
+            request.resource.data.workspaceId,
+            userId,
+            request.resource.data.role,
+            request.resource.data.invitationId
+          )
+          ||
+          isOwnerWorkspaceSetup(userId)
+        )
+        && (
+          !request.resource.data.diff(resource.data)
+            .affectedKeys().hasAny(['workspaceId'])
+          ||
+          isMemberAfter(request.resource.data.workspaceId, userId)
+        );
+
       allow delete: if false;
     }
 
+    // ==========================================
+    // 6. WORKSPACES
+    // ==========================================
+
     match /workspaces/{workspaceId} {
+
+      // Create workspace.
       allow create: if signedIn()
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.planId == 'starter'
         && request.resource.data.subscriptionStatus == 'active';
-      allow read: if isMember(workspaceId);
-      allow update: if isMember(workspaceId)
-        && resource.data.ownerId == request.auth.uid
+
+      // Read individual workspace.
+      allow get: if isMember(workspaceId)
+        || (signedIn() && request.auth.uid == workspaceId);
+
+      // Collection queries must be authorized by membership.
+      allow list: if isMember(workspaceId);
+
+      // Only workspace owner can update basic information.
+      allow update: if isWorkspaceOwner(workspaceId)
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.planId == resource.data.planId
         && request.resource.data.subscriptionStatus == resource.data.subscriptionStatus
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt']);
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(['name', 'updatedAt']);
+
       allow delete: if false;
 
+      // ========================================
+      // 7. WORKSPACE MEMBERS
+      // ========================================
+
       match /members/{memberId} {
-        allow read: if isMember(workspaceId);
-        allow create: if signedIn()
-          && request.auth.uid == memberId
+
+        allow get: if isMember(workspaceId)
+          || (
+            signedIn()
+            && request.auth.uid == workspaceId
+            && request.auth.uid == memberId
+          );
+
+        allow list: if isMember(workspaceId);
+
+        // Owner initialization or valid invitation.
+        allow create: if isSelf(memberId)
           && request.resource.data.userId == memberId
+          && request.resource.data.role is string
           && (
             (
-              getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+              existsAfter(workspacePath(workspaceId))
+              && getAfter(workspacePath(workspaceId)).data.ownerId == memberId
               && request.resource.data.role == 'admin'
             )
-            || (
-              acceptedWorkspaceInvite(
-                workspaceId,
-                memberId,
-                request.resource.data.role,
-                request.resource.data.inviteId
-              )
+            ||
+            acceptedWorkspaceInvite(
+              workspaceId,
+              memberId,
+              request.resource.data.role,
+              request.resource.data.inviteId
             )
           );
+
+        // Role changes must be handled by a trusted backend.
         allow update, delete: if false;
       }
 
+      // ========================================
+      // 8. WORKSPACE INVITATIONS
+      // ========================================
+
       match /invites/{inviteId} {
+
         allow get: if isMember(workspaceId)
           || (
-            resource.data.status == 'pending'
+            signedIn()
+            && resource.data.status == 'pending'
             && resource.data.expiresAt > request.time
-            && (!signedIn() || resource.data.email == request.auth.token.email)
+            && resource.data.email == request.auth.token.email
           );
-        allow list: if hasWorkspaceRole(workspaceId, ['admin']);
-        allow create: if hasWorkspaceRole(workspaceId, ['admin'])
+
+        allow list: if isAdmin(workspaceId);
+
+        allow create: if isAdmin(workspaceId)
           && request.resource.data.createdBy == request.auth.uid
           && request.resource.data.status == 'pending'
           && request.resource.data.expiresAt > request.time
-          && request.resource.data.role in ['project_manager', 'team_lead', 'developer', 'hr', 'finance'];
+          && request.resource.data.email is string
+          && request.resource.data.role in [
+            'project_manager',
+            'team_lead',
+            'developer',
+            'hr',
+            'finance'
+          ];
+
+        // Accept invitation without changing its other fields.
         allow update: if signedIn()
           && request.auth.token.email_verified == true
           && resource.data.status == 'pending'
           && resource.data.expiresAt > request.time
+          && resource.data.email == request.auth.token.email
           && request.resource.data.status == 'accepted'
           && request.resource.data.acceptedBy == request.auth.uid
-          && resource.data.email == request.auth.token.email
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt']);
-        allow delete: if hasWorkspaceRole(workspaceId, ['admin']);
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['status', 'acceptedBy', 'acceptedAt']);
+
+        allow delete: if isAdmin(workspaceId);
       }
 
+      // ========================================
+      // 9. PLAN CHANGE REQUESTS
+      // ========================================
+
       match /planChangeRequests/{requestId} {
+
         allow read: if isMember(workspaceId);
+
         allow create: if isMember(workspaceId)
           && request.resource.data.requestedBy == request.auth.uid
           && request.resource.data.status == 'pending'
-          && request.resource.data.requestedPlan in ['starter', 'growth', 'business', 'professional', 'enterprise']
-          && request.resource.data.billingCycle in ['monthly', 'yearly'];
+          && request.resource.data.requestedPlan in [
+            'starter',
+            'growth',
+            'business',
+            'professional',
+            'enterprise'
+          ]
+          && request.resource.data.billingCycle in [
+            'monthly',
+            'yearly'
+          ];
+
         allow update, delete: if false;
+      }
+
+      // ==========================================
+      // 10. WORKSPACE CHAT
+      // ==========================================
+
+      match /chats/{chatId} {
+        allow read, create, update: if isMember(workspaceId);
+        allow delete: if false;
+
+        match /messages/{messageId} {
+          allow read, create: if isMember(workspaceId);
+          allow update, delete: if false;
+        }
       }
     }
 
+    // ==========================================
+    // 10. BUSINESS COLLECTIONS
+    // ==========================================
+
+    function validBusinessCollection(collectionName) {
+      return collectionName in [
+        'clients',
+        'contacts',
+        'projects',
+        'tasks',
+        'employees',
+        'payroll',
+        'attendance',
+        'invoices',
+        'certifications',
+        'clientSubscriptions'
+      ];
+    }
+
+    function canReadBusinessData(collectionName, workspaceId) {
+      return collectionName == 'payroll'
+        ? canReadPayroll(workspaceId)
+        : isMember(workspaceId);
+    }
+
+    function canCreateBusinessData(collectionName, workspaceId) {
+      return collectionName == 'payroll'
+        ? canWritePayroll(workspaceId)
+        : collectionName == 'employees'
+          ? canManageEmployees(workspaceId)
+          : isMember(workspaceId);
+    }
+
+    function canUpdateBusinessData(collectionName, workspaceId) {
+      return collectionName == 'payroll'
+        ? canWritePayroll(workspaceId)
+        : collectionName == 'employees'
+          ? canManageEmployees(workspaceId)
+          : isMember(workspaceId);
+    }
+
     match /{collectionName}/{documentId} {
-      allow read: if collectionName in [
-        'clients', 'contacts', 'projects', 'tasks', 'employees', 'payroll',
-        'attendance', 'invoices', 'clientSubscriptions'
-      ] && (
-        collectionName == 'payroll'
-          ? canReadPayroll(resource.data.workspaceId)
-          : isMember(resource.data.workspaceId)
-      );
-      allow create: if collectionName in [
-        'clients', 'contacts', 'projects', 'tasks', 'employees', 'payroll',
-        'attendance', 'invoices', 'clientSubscriptions'
-      ] && (
-        collectionName == 'payroll'
-          ? canWritePayroll(request.resource.data.workspaceId)
-          : collectionName == 'employees'
-            ? canManageEmployees(request.resource.data.workspaceId)
-            : isMember(request.resource.data.workspaceId)
-      );
-      allow update: if collectionName in [
-        'clients', 'contacts', 'projects', 'tasks', 'employees', 'payroll',
-        'attendance', 'invoices', 'clientSubscriptions'
-      ]
-        && (
-          collectionName == 'payroll'
-            ? canWritePayroll(resource.data.workspaceId)
-            : collectionName == 'employees'
-              ? canManageEmployees(resource.data.workspaceId)
-              : isMember(resource.data.workspaceId)
-        )
-        && request.resource.data.workspaceId == resource.data.workspaceId;
-      allow delete: if collectionName in [
-        'clients', 'contacts', 'projects', 'tasks', 'employees', 'payroll',
-        'attendance', 'invoices', 'clientSubscriptions'
-      ] && (
-        collectionName == 'payroll'
-          ? canWritePayroll(resource.data.workspaceId)
-          : collectionName == 'employees'
-            ? canManageEmployees(resource.data.workspaceId)
-            : isMember(resource.data.workspaceId)
-      );
+
+      allow read: if validBusinessCollection(collectionName)
+        && canReadBusinessData(
+          collectionName,
+          resource.data.workspaceId
+        );
+
+      allow create: if validBusinessCollection(collectionName)
+        && request.resource.data.workspaceId is string
+        && canCreateBusinessData(
+          collectionName,
+          request.resource.data.workspaceId
+        );
+
+      allow update: if validBusinessCollection(collectionName)
+        && request.resource.data.workspaceId == resource.data.workspaceId
+        && canUpdateBusinessData(
+          collectionName,
+          resource.data.workspaceId
+        );
+
+      allow delete: if validBusinessCollection(collectionName)
+        && canUpdateBusinessData(
+          collectionName,
+          resource.data.workspaceId
+        );
     }
   }
 }

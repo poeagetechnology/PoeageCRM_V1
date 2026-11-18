@@ -98,22 +98,6 @@ function MessageContent({ text }: { text: string }) {
   )
 }
 
-// ─── Simulated responses ──────────────────────────────────
-const MOCK_REPLIES: Array<[RegExp, string]> = [
-  [/overdue|invoice/i, `**Overdue Invoices (1)**\n\n• **INV-002** — Suresh Iyer\n  Amount: ₹53,100 (incl. 18% GST)\n  Due: Nov 24, 2025 — overdue by 22 days\n  Project: Campaign Analytics\n\nRecommendation: Send a payment reminder immediately.`],
-  [/due this week|deadline|project.*due/i, `**Upcoming Project Deadlines**\n\n• **E-Commerce Platform** — 3 days remaining\n  Client: Meera Joshi · Progress: 65%\n  Assignee: Kiran Nair\n\n• **Invoice Follow-up** — tomorrow\n  Client: Riya Kapoor\n\nAction: Kiran needs to close 35% of work in 3 days — check if blockers exist.`],
-  [/follow.?up|follow up/i, `**Active Follow-ups**\n\n• Suresh Iyer — Invoice INV-002 payment (22 days overdue)\n• Riya Kapoor — Mobile App beta ETA confirmation\n• New Lead — Proposal response pending\n\nScheduled WhatsApp reminders: 2 pending`],
-  [/employee|team|staff/i, `**Active Employees (5)**\n\n• Arjun Mehta — Lead Developer · Engineering\n• Priya Sharma — UI/UX Designer · Design\n• Kiran Nair — Backend Engineer · Engineering\n• Rajesh Rao — QA Engineer · Engineering\n• Meena Das — Project Coordinator · Operations\n\nAll employees are currently active.`],
-  [/summar|activit|overview/i, `**CRM Activity Summary**\n\n• **Projects:** 3 active, 1 completed this month\n• **Revenue:** ₹2.78L billed, ₹1.18L paid\n• **Overdue:** 1 invoice (₹53,100)\n• **Deadlines:** 2 in the next 7 days\n• **Team:** 5 active, attendance rate 92%\n• **Certifications:** 5 issued this quarter`],
-]
-
-function getMockReply(query: string): string {
-  const match = MOCK_REPLIES.find(([re]) => re.test(query))
-  return match
-    ? match[1]
-    : `I can help with that! Based on your CRM data:\n\n_Your query: "${query}"_\n\nFor full AI-powered answers, add your Anthropic API key via the ⚙️ settings button.`
-}
-
 // ─── Main component ───────────────────────────────────────
 interface AIAssistantProps { apiKey: string }
 
@@ -153,8 +137,12 @@ export function AIAssistant({ apiKey }: AIAssistantProps) {
     try {
       if (!apiKey) {
         await new Promise(r => setTimeout(r, 700 + Math.random() * 400))
-        const reply = getMockReply(q)
-        setMessages(p => [...p, { id: Date.now().toString(), role: 'assistant', content: reply, timestamp: new Date() }])
+        setMessages(p => [...p, {
+          id: Date.now().toString(),
+          role: 'assistant',
+          content: 'Add your Anthropic API key via the settings button to enable AI responses.',
+          timestamp: new Date(),
+        }])
       } else {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',

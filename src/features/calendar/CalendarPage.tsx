@@ -38,21 +38,7 @@ const MONTHS = [
   'July','August','September','October','November','December',
 ]
 
-// ─── Mock events ─────────────────────────────────────────
 const ymd = (d: Date) => d.toISOString().split('T')[0]
-const today = new Date()
-const ahead = (n: number) => { const d = new Date(today); d.setDate(d.getDate() + n); return ymd(d) }
-
-const INITIAL_EVENTS: CalEvent[] = [
-  { id: 'e1', title: 'Sprint Review',              type: 'review',     date: ahead(0),  time: '10:00', client: 'Riya Kapoor',  assignee: 'Arjun Mehta',  notes: 'Review Q4 sprint deliverables.', color: EVENT_COLORS.review },
-  { id: 'e2', title: 'Client Onboarding Call',      type: 'meeting',    date: ahead(1),  time: '14:00', client: 'Suresh Iyer',  assignee: 'Priya Sharma', notes: 'Introduce team and project timeline.', color: EVENT_COLORS.meeting },
-  { id: 'e3', title: 'E-Commerce Deadline',         type: 'deadline',   date: ahead(3),  time: '18:00', client: 'Meera Joshi',  assignee: 'Kiran Nair',   notes: 'Final delivery to staging.', color: EVENT_COLORS.deadline },
-  { id: 'e4', title: 'Invoice Follow-up',           type: 'follow-up',  date: ahead(2),  time: '11:00', client: 'Riya Kapoor',  assignee: 'You',          notes: 'Chase payment for overdue invoice.', color: EVENT_COLORS['follow-up'] },
-  { id: 'e5', title: 'Brand Redesign Review',       type: 'review',     date: ahead(5),  time: '16:00', client: 'Suresh Iyer',  assignee: 'Priya Sharma', notes: 'Final logo and brand guide sign-off.', color: EVENT_COLORS.review },
-  { id: 'e6', title: 'Monthly Strategy Meeting',    type: 'meeting',    date: ahead(7),  time: '09:30', client: 'All Clients',  assignee: 'Team Lead',    notes: 'Q1 planning session.', color: EVENT_COLORS.meeting },
-  { id: 'e7', title: 'SaaS Dashboard Launch',       type: 'deadline',   date: ahead(10), time: '23:59', client: 'Meera Joshi',  assignee: 'Kiran Nair',   notes: 'Production launch.', color: EVENT_COLORS.deadline },
-  { id: 'e8', title: 'Proposal Follow-up',          type: 'follow-up',  date: ahead(4),  time: '13:00', client: 'New Lead',     assignee: 'You',          notes: 'Check if they received the proposal.', color: EVENT_COLORS['follow-up'] },
-]
 
 interface EventForm {
   title: string; type: EventType; date: string; time: string
@@ -65,7 +51,7 @@ type FilterType = EventType | ''
 export function CalendarPage() {
   const [view, setView] = useState<'month' | 'week'>('month')
   const [currentDate, setCurrentDate] = useState(new Date())
-  const [events, setEvents] = useState<CalEvent[]>(INITIAL_EVENTS)
+  const [events, setEvents] = useState<CalEvent[]>([])
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState<EventForm>({ ...EMPTY_FORM })

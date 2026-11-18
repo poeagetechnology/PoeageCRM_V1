@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { authService } from '@/services/authService'
 import { useAuthStore } from '@/hooks/useAuthStore'
@@ -8,6 +8,7 @@ import { AppLayout } from '@/components/AppLayout'
 import { ToastProvider, useToast } from '@/hooks/useToast'
 import { SignInPage } from '@/features/auth/SignInPage'
 import { SignUpPage } from '@/features/auth/SignUpPage'
+import { SetupWorkspacePage } from '@/features/auth/SetupWorkspacePage'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { ClientsPage } from '@/features/clients/ClientsPage'
 import { ClientDetailPage } from '@/features/clients/ClientDetailPage'
@@ -36,6 +37,7 @@ const qc = new QueryClient({
 function AuthObserver() {
   const { setUser } = useAuthStore()
   const toast = useToast()
+  const navigate = useNavigate()
   const toastError = useRef(toast.error)
   toastError.current = toast.error
   useEffect(() => {
@@ -45,6 +47,9 @@ function AuthObserver() {
           const profile = await authService.getProfile(fbUser.uid)
           if (!profile) {
             setUser(null)
+            if (!authService.isAccountSetupInProgress()) {
+              navigate('/setup-workspace', { replace: true })
+            }
             return
           }
           setUser(profile)
@@ -59,7 +64,7 @@ function AuthObserver() {
       }
     })
     return unsub
-  }, [setUser])
+  }, [setUser, navigate])
   return null
 }
 
@@ -72,6 +77,7 @@ export default function App() {
           <Routes>
             <Route path="/signin" element={<SignInPage />} />
             <Route path="/signup" element={<SignUpPage />} />
+            <Route path="/setup-workspace" element={<SetupWorkspacePage />} />
             <Route
               path="/"
               element={

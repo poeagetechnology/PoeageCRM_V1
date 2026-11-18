@@ -1,30 +1,13 @@
-import { useState } from 'react'
-import { Plus, Award, Printer, Search, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Plus, Award, Printer, Search, X, Download } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/ui'
 import { useToast } from '@/hooks/useToast'
+import { certificationsService } from '@/services/firestoreService'
+import type { Certification } from '@/types'
+import { downloadElementAsPdf } from '@/utils/downloadPdf'
 
 // ─── Types ───────────────────────────────────────────────
-interface Certification {
-  id: string
-  certId: string
-  internName: string
-  courseName: string
-  completionDate: string
-  grade: string
-  score: number
-  instructorName: string
-}
-
-// ─── Mock data ────────────────────────────────────────────
-const MOCK_CERTS: Certification[] = [
-  { id: '1', certId: 'CERT-2025-001', internName: 'Ananya Reddy',    courseName: 'Full Stack Web Development',  completionDate: '2025-11-15', grade: 'A+', score: 96, instructorName: 'Arjun Mehta' },
-  { id: '2', certId: 'CERT-2025-002', internName: 'Rahul Verma',     courseName: 'UI/UX Design Fundamentals',   completionDate: '2025-11-20', grade: 'A',  score: 91, instructorName: 'Priya Sharma' },
-  { id: '3', certId: 'CERT-2025-003', internName: 'Divya Nair',      courseName: 'React & TypeScript Bootcamp', completionDate: '2025-12-01', grade: 'B+', score: 83, instructorName: 'Kiran Nair' },
-  { id: '4', certId: 'CERT-2025-004', internName: 'Siddharth Jain',  courseName: 'Cloud & DevOps Basics',       completionDate: '2025-12-10', grade: 'A',  score: 89, instructorName: 'Arjun Mehta' },
-  { id: '5', certId: 'CERT-2025-005', internName: 'Kavitha Pillai',  courseName: 'Digital Marketing Essentials',completionDate: '2025-12-12', grade: 'A+', score: 95, instructorName: 'Priya Sharma' },
-]
-
 const GRADE_COLORS: Record<string, string> = {
   'A+': 'text-green-400 bg-green-500/15',
   'A':  'text-emerald-400 bg-emerald-500/12',
@@ -162,13 +145,30 @@ function CertificateLayout({ cert }: { cert: Certification }) {
 
 // ─── Main Page ────────────────────────────────────────────
 export function CertificationsPage() {
-  const [certs, setCerts] = useState<Certification[]>(MOCK_CERTS)
+  const [certs, setCerts] = useState<Certification[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
   const [printCert, setPrintCert] = useState<Certification | null>(null)
   const [search, setSearch] = useState('')
   const [filterCourse, setFilterCourse] = useState('')
   const [filterGrade, setFilterGrade] = useState('')
-  const { success } = useToast()
+  const { success, error: showError } = useToast()
+
+  const loadCertificates = async () => {
+    try {
+      setLoading(true)
+      setCerts(await certificationsService.getAll())
+    } catch (e) {
+      showError('Unable to load certificates', e instanceof Error ? e.message : 'Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadCertificates()
+  }, [])
 
   const [form, setForm] = useState({
     internName: '', courseName: '', completionDate: '',
@@ -186,10 +186,9 @@ export function CertificationsPage() {
 
   const nextCertId = () => `CERT-${new Date().getFullYear()}-${String(certs.length + 1).padStart(3, '0')}`
 
-  const addCert = () => {
+  const addCert = async () => {
     if (!form.internName || !form.courseName || !form.completionDate || !form.instructorName) return
-    const newCert: Certification = {
-      id: Date.now().toString(),
+    const newCert = {
       certId: nextCertId(),
       internName: form.internName,
       courseName: form.courseName,
@@ -198,15 +197,50 @@ export function CertificationsPage() {
       score: form.score,
       instructorName: form.instructorName,
     }
-    setCerts(p => [newCert, ...p])
-    setModalOpen(false)
-    setForm({ internName: '', courseName: '', completionDate: '', grade: 'A', score: 90, instructorName: '' })
-    success('Certificate issued', `${newCert.certId} — ${newCert.internName}`)
+    try {
+      setSaving(true)
+      await certificationsService.create(newCert)
+      await loadCertificates()
+      setModalOpen(false)
+      setForm({ internName: '', courseName: '', completionDate: '', grade: 'A', score: 90, instructorName: '' })
+      success('Certificate issued', `${newCert.certId} — ${newCert.internName}`)
+    } catch (e) {
+      showError('Unable to issue certificate', e instanceof Error ? e.message : 'Please try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const deleteCertificate = async (cert: Certification) => {
+    if (!window.confirm(`Delete certificate ${cert.certId}?`)) return
+    try {
+      await certificationsService.delete(cert.id)
+      await loadCertificates()
+      success('Certificate deleted', cert.certId)
+    } catch (e) {
+      showError('Unable to delete certificate', e instanceof Error ? e.message : 'Please try again.')
+    }
   }
 
   const handlePrint = (cert: Certification) => {
     setPrintCert(cert)
     setTimeout(() => window.print(), 200)
+  }
+
+  const handleDownload = async (cert: Certification) => {
+    setPrintCert(cert)
+    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
+    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
+    try {
+      await downloadElementAsPdf(
+        'certificate-download',
+        `${cert.certId}-${cert.internName.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}.pdf`,
+        'landscape',
+      )
+      success('Certificate downloaded', cert.certId)
+    } catch (e) {
+      showError('Unable to download certificate', e instanceof Error ? e.message : 'Please try again.')
+    }
   }
 
   return (
@@ -221,7 +255,7 @@ export function CertificationsPage() {
       `}</style>
 
       {/* Certificate shown only when printing */}
-      <div className="print-only fixed inset-0 bg-white z-[9999] flex items-center justify-center">
+      <div id="certificate-download" className="print-only fixed left-[-10000px] top-0 w-[840px] bg-white z-[9999] flex items-center justify-center">
         {printCert && <CertificateLayout cert={printCert} />}
       </div>
 
@@ -290,7 +324,13 @@ export function CertificationsPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.length === 0 ? (
+            {loading ? (
+              <tr>
+                <td colSpan={8} className="td text-center py-16 text-white/40">
+                  Loading certificates…
+                </td>
+              </tr>
+            ) : filtered.length === 0 ? (
               <tr>
                 <td colSpan={8} className="td text-center py-16">
                   <div className="flex flex-col items-center gap-2 text-white/20">
@@ -324,11 +364,15 @@ export function CertificationsPage() {
                 <td className="td text-white/50 text-xs">{cert.instructorName}</td>
                 <td className="td">
                   <div className="flex items-center gap-0.5">
+                    <button onClick={() => void handleDownload(cert)} title="Download PDF"
+                      className="p-1.5 hover:bg-green-500/10 rounded text-white/25 hover:text-green-400 transition-colors">
+                      <Download size={13} />
+                    </button>
                     <button onClick={() => handlePrint(cert)} title="Print Certificate"
                       className="p-1.5 hover:bg-white/10 rounded text-white/25 hover:text-white transition-colors">
                       <Printer size={13} />
                     </button>
-                    <button onClick={() => setCerts(p => p.filter(c => c.id !== cert.id))} title="Delete"
+                    <button onClick={() => void deleteCertificate(cert)} title="Delete"
                       className="p-1.5 hover:bg-red-500/10 rounded text-white/25 hover:text-red-400 transition-colors">
                       <X size={13} />
                     </button>
@@ -384,10 +428,10 @@ export function CertificationsPage() {
 
           <div className="flex justify-end gap-2">
             <button onClick={() => setModalOpen(false)} className="btn-secondary">Cancel</button>
-            <button onClick={addCert}
-              disabled={!form.internName || !form.courseName || !form.completionDate || !form.instructorName}
+            <button onClick={() => void addCert()}
+              disabled={saving || !form.internName || !form.courseName || !form.completionDate || !form.instructorName}
               className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2">
-              <Award size={14} /> Issue Certificate
+              <Award size={14} /> {saving ? 'Issuing…' : 'Issue Certificate'}
             </button>
           </div>
         </div>

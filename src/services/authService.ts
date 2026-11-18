@@ -5,12 +5,14 @@ import {
   sendEmailVerification,
   updateProfile,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   type User as FirebaseUser,
   type UserCredential,
 } from "firebase/auth";
-import { doc, getDoc, runTransaction, Timestamp, writeBatch, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp, Timestamp } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import type { User, UserRole } from "@/types";
+import { workspaceService } from "@/services/workspaceService";
 
 interface SignUpInvite {
   workspaceId: string;
@@ -22,16 +24,18 @@ const PENDING_INVITE_KEY = "poeagecrm-pending-invite";
 const ACCOUNT_SETUP_KEY = "poeagecrm-account-setup";
 
 export const authService = {
+  async sendPasswordReset(email: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    await sendPasswordResetEmail(auth, normalizedEmail);
+  },
   rememberInvitation(invitation: SignUpInvite) {
     localStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(invitation));
   },
 
   async signIn(email: string, password: string) {
-    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const cred = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
     try {
-      const profile = await this.getProfile(cred.user.uid);
-      if (!profile) throw new Error("Unable to load the account profile.");
-      return profile;
+      return await this.getProfile(cred.user.uid);
     } catch (e) {
       if (!cred.user.emailVerified && localStorage.getItem(PENDING_INVITE_KEY)) {
         try {
@@ -95,36 +99,7 @@ export const authService = {
         return null;
       }
 
-      const workspaceId = cred.user.uid;
-      const user: User = {
-        uid: cred.user.uid,
-        email: normalizedEmail,
-        displayName,
-        workspaceId,
-        role: "admin",
-        createdAt: new Date().toISOString(),
-      };
-      const batch = writeBatch(db);
-      batch.set(doc(db, "workspaces", workspaceId), {
-        name: workspaceName.trim(),
-        ownerId: cred.user.uid,
-        planId: "starter",
-        subscriptionStatus: "active",
-        billingCycle: "monthly",
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, "workspaces", workspaceId, "members", cred.user.uid), {
-        userId: cred.user.uid,
-        role: "admin",
-        joinedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, "users", cred.user.uid), {
-        ...user,
-        createdAt: serverTimestamp(),
-      });
-      await batch.commit();
-      return user;
+      return await workspaceService.setupWorkspace(workspaceName);
     } catch (e) {
       if (auth.currentUser?.uid === cred.user.uid) await signOut(auth);
       throw e;
@@ -151,63 +126,19 @@ export const authService = {
       }
       return this.acceptInvitation(uid, invitation);
     }
-    if (profile?.workspaceId) return profile as User;
+    if (profile?.workspaceId) {
+      if (profile.workspaceId === uid) {
+        const memberSnap = await getDoc(doc(db, "workspaces", uid, "members", uid));
+        if (!memberSnap.exists()) return null;
+      }
+      return profile as User;
+    }
     if (localStorage.getItem(ACCOUNT_SETUP_KEY)) return null;
+    return null;
+  },
 
-    const email = profile?.email || firebaseUser?.email;
-    if (!email) throw new Error("The signed-in account does not have an email address.");
-    const workspaceId = uid;
-    const workspaceRef = doc(db, "workspaces", workspaceId);
-    const workspaceSnap = await getDoc(workspaceRef);
-    if (workspaceSnap.exists() && workspaceSnap.data().ownerId !== uid) {
-      throw new Error("The workspace linked to this account is owned by someone else.");
-    }
-    const memberRef = doc(db, "workspaces", workspaceId, "members", uid);
-    const memberSnap = await getDoc(memberRef);
-    const batch = writeBatch(db);
-    if (!workspaceSnap.exists()) {
-      batch.set(workspaceRef, {
-        name: `${profile?.displayName || firebaseUser?.displayName || email.split("@")[0]}'s workspace`,
-        ownerId: uid,
-        planId: "starter",
-        subscriptionStatus: "active",
-        billingCycle: "monthly",
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    if (!memberSnap.exists()) {
-      batch.set(memberRef, {
-        userId: uid,
-        role: "admin",
-        joinedAt: serverTimestamp(),
-      });
-    }
-
-    const user: User = {
-      uid,
-      email,
-      displayName: profile?.displayName || firebaseUser?.displayName || "User",
-      workspaceId,
-      role: "admin",
-      department: profile?.department,
-      photoURL: profile?.photoURL,
-      createdAt: profile?.createdAt || new Date().toISOString(),
-    };
-    if (snap.exists()) {
-      batch.update(doc(db, "users", uid), {
-        workspaceId,
-        role: "admin",
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      batch.set(doc(db, "users", uid), {
-        ...user,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch.commit();
-    return user;
+  isAccountSetupInProgress() {
+    return localStorage.getItem(ACCOUNT_SETUP_KEY) === "true";
   },
 
   async acceptInvitation(uid: string, invitation: SignUpInvite): Promise<User> {
@@ -257,6 +188,9 @@ export const authService = {
         transaction.set(memberRef, {
           userId: uid,
           role: newUser.role,
+          displayName: newUser.displayName,
+          email: newUser.email,
+          department: newUser.department,
           inviteId: invitation.inviteId,
           joinedAt: serverTimestamp(),
         });

@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Plus, FileText, Send, CheckCircle, Clock, AlertCircle,
-  Printer, Trash2, Eye, X,
+  Printer, Trash2, Eye, X, Download,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/ui'
 import { useToast } from '@/hooks/useToast'
 import { clientsService, invoicesService } from '@/services/firestoreService'
 import type { Client, Invoice, InvoiceLineItem, InvoiceStatus } from '@/types'
+import { downloadElementAsPdf } from '@/utils/downloadPdf'
 
 const STATUS_META: Record<InvoiceStatus, { cls: string; icon: React.ReactNode; label: string }> = {
   draft:   { cls: 'bg-white/10 text-white/50',        icon: <FileText size={11} />,    label: 'Draft' },
@@ -17,10 +18,13 @@ const STATUS_META: Record<InvoiceStatus, { cls: string; icon: React.ReactNode; l
 }
 
 function calcTotals(inv: Invoice) {
-  const subtotal = inv.lineItems.reduce((s, l) => s + l.quantity * l.rate, 0)
-  const discount = subtotal * (inv.discountPct / 100)
+  const subtotal = inv.lineItems.reduce((s, l) =>
+    s + (Number.isFinite(l.quantity) ? l.quantity : 0) * (Number.isFinite(l.rate) ? l.rate : 0), 0)
+  const taxPct = Number.isFinite(inv.taxPct) ? inv.taxPct : 0
+  const discountPct = Number.isFinite(inv.discountPct) ? inv.discountPct : 0
+  const discount = subtotal * (discountPct / 100)
   const afterDiscount = subtotal - discount
-  const tax   = afterDiscount * (inv.taxPct / 100)
+  const tax   = afterDiscount * (taxPct / 100)
   const total = afterDiscount + tax
   return { subtotal, discount, tax, total }
 }
@@ -347,11 +351,35 @@ export function BillingPage() {
   }
 
   const saveInvoice = async (inv: Invoice) => {
+    const invoiceNumber = inv.invoiceNumber.trim()
+    const duplicate = invoices.some((row) =>
+      row.id !== inv.id && row.invoiceNumber.trim().toLowerCase() === invoiceNumber.toLowerCase(),
+    )
+    if (!invoiceNumber) {
+      error('Invoice number required', 'Enter a unique invoice number.')
+      return
+    }
+    if (duplicate) {
+      error('Duplicate invoice number', 'Use a unique invoice number.')
+      return
+    }
+    if (!inv.clientId) {
+      error('Client required', 'Select a client for this invoice.')
+      return
+    }
+    if (!inv.lineItems.some((line) => line.description.trim() && line.quantity > 0 && line.rate >= 0)) {
+      error('Invalid line item', 'Add a description, quantity, and valid rate.')
+      return
+    }
+    if (inv.dueDate && inv.issueDate && inv.dueDate < inv.issueDate) {
+      error('Invalid due date', 'The due date cannot be before the issue date.')
+      return
+    }
     setSaving(true)
     try {
       const { id } = inv
       const data = {
-        invoiceNumber: inv.invoiceNumber,
+        invoiceNumber: inv.invoiceNumber.trim(),
         clientId: inv.clientId,
         client: inv.client,
         clientEmail: inv.clientEmail,
@@ -359,7 +387,12 @@ export function BillingPage() {
         status: inv.status,
         issueDate: inv.issueDate,
         dueDate: inv.dueDate,
-        lineItems: inv.lineItems,
+        lineItems: inv.lineItems.map((line) => ({
+          ...line,
+          description: line.description.trim(),
+          quantity: Number.isFinite(line.quantity) ? Math.max(1, line.quantity) : 1,
+          rate: Number.isFinite(line.rate) ? Math.max(0, line.rate) : 0,
+        })),
         taxPct: inv.taxPct,
         discountPct: inv.discountPct,
         notes: inv.notes,
@@ -403,6 +436,22 @@ export function BillingPage() {
     setTimeout(() => window.print(), 200)
   }
 
+  const handleDownload = async (inv: Invoice) => {
+    setPrintInv({ ...inv, status: getEffectiveStatus(inv) })
+    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
+    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
+    try {
+      await downloadElementAsPdf(
+        'invoice-download',
+        `${inv.invoiceNumber.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')}.pdf`,
+        'portrait',
+      )
+      success('Invoice downloaded', inv.invoiceNumber)
+    } catch (e) {
+      error('Unable to download invoice', e instanceof Error ? e.message : 'Please try again.')
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6 animate-in">
       {/* Print CSS */}
@@ -416,7 +465,7 @@ export function BillingPage() {
       `}</style>
 
       {/* Printable invoice — hidden on screen, shown when printing */}
-      <div className="print-only fixed inset-0 bg-white z-[9999]">
+      <div id="invoice-download" className="print-only fixed left-[-10000px] top-0 w-[760px] bg-white z-[9999]">
         {printInv && <PrintableInvoice inv={printInv} />}
       </div>
 
@@ -505,6 +554,10 @@ export function BillingPage() {
                   </td>
                   <td className="td">
                     <div className="flex items-center gap-0.5">
+                      <button onClick={() => void handleDownload(inv)} title="Download PDF"
+                        className="p-1.5 hover:bg-green-500/10 rounded text-white/25 hover:text-green-400 transition-colors">
+                        <Download size={13} />
+                      </button>
                       <button onClick={() => handlePrint(inv)} title="Print / Download"
                         className="p-1.5 hover:bg-white/10 rounded text-white/25 hover:text-white transition-colors">
                         <Printer size={13} />

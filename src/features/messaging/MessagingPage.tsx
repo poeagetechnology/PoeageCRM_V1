@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect } from 'react'
 import {
   MessageSquare, Search, Send, AlertCircle, X, Phone,
-  CheckCheck, User, Briefcase, Star,
+  CheckCheck, User, Star,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Avatar, Modal } from '@/components/ui'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { chatService, type WorkspaceChatMember } from '@/services/chatService'
 
 // ─── Types ───────────────────────────────────────────────
 type TabType = 'developers' | 'clients'
@@ -24,6 +26,7 @@ interface ChatMessage {
 interface Conversation {
   id: string
   type: TabType
+  contactId: string
   contactName: string
   contactRole: string
   projectName: string
@@ -34,71 +37,8 @@ interface Conversation {
   tags: ConvTag[]
   messages: ChatMessage[]
   phone?: string
+  chatId?: string
 }
-
-// ─── Mock Data ───────────────────────────────────────────
-const MOCK_CONVERSATIONS: Conversation[] = [
-  {
-    id: 'c1', type: 'developers', contactName: 'Arjun Mehta', contactRole: 'Lead Developer',
-    projectName: 'E-Commerce Platform', status: 'open', lastMessage: 'I pushed the fix to staging.',
-    lastTime: '10:42 AM', unread: 3, tags: ['bug', 'feature'], phone: '+919876543210',
-    messages: [
-      { id: 'm1', senderId: 'arjun', senderName: 'Arjun Mehta', text: 'Hey, the cart bug is fixed on dev branch.', timestamp: '10:30 AM', isOwn: false },
-      { id: 'm2', senderId: 'me', senderName: 'You', text: 'Great! Can you push it to staging?', timestamp: '10:35 AM', isOwn: true },
-      { id: 'm3', senderId: 'arjun', senderName: 'Arjun Mehta', text: 'I pushed the fix to staging.', timestamp: '10:42 AM', isOwn: false },
-    ],
-  },
-  {
-    id: 'c2', type: 'developers', contactName: 'Priya Sharma', contactRole: 'UI/UX Designer',
-    projectName: 'Brand Redesign', status: 'follow-up', lastMessage: 'Mockups ready for review.',
-    lastTime: 'Yesterday', unread: 1, tags: ['design', 'follow-up'], phone: '+919123456789',
-    messages: [
-      { id: 'm1', senderId: 'priya', senderName: 'Priya Sharma', text: 'I finished the homepage mockup!', timestamp: 'Yesterday 3:00 PM', isOwn: false },
-      { id: 'm2', senderId: 'me', senderName: 'You', text: 'Looks amazing! Let me get client feedback.', timestamp: 'Yesterday 3:15 PM', isOwn: true },
-      { id: 'm3', senderId: 'priya', senderName: 'Priya Sharma', text: 'Mockups ready for review.', timestamp: 'Yesterday 4:00 PM', isOwn: false },
-    ],
-  },
-  {
-    id: 'c3', type: 'developers', contactName: 'Kiran Nair', contactRole: 'Backend Engineer',
-    projectName: 'SaaS Dashboard', status: 'open', lastMessage: 'API latency is down to 80ms.',
-    lastTime: 'Mon', unread: 0, tags: ['feature'],
-    messages: [
-      { id: 'm1', senderId: 'kiran', senderName: 'Kiran Nair', text: 'I optimized the DB queries.', timestamp: 'Mon 11:00 AM', isOwn: false },
-      { id: 'm2', senderId: 'me', senderName: 'You', text: "What's the current latency?", timestamp: 'Mon 11:05 AM', isOwn: true },
-      { id: 'm3', senderId: 'kiran', senderName: 'Kiran Nair', text: 'API latency is down to 80ms.', timestamp: 'Mon 11:10 AM', isOwn: false },
-    ],
-  },
-  {
-    id: 'c4', type: 'clients', contactName: 'Riya Kapoor', contactRole: 'CEO',
-    projectName: 'Mobile App MVP', status: 'open', lastMessage: 'When can we expect the beta?',
-    lastTime: '9:15 AM', unread: 2, tags: ['support'], phone: '+919988776655',
-    messages: [
-      { id: 'm1', senderId: 'riya', senderName: 'Riya Kapoor', text: 'Hi! Any update on the mobile app timeline?', timestamp: '9:00 AM', isOwn: false },
-      { id: 'm2', senderId: 'me', senderName: 'You', text: "We're on track for end of month.", timestamp: '9:10 AM', isOwn: true },
-      { id: 'm3', senderId: 'riya', senderName: 'Riya Kapoor', text: 'When can we expect the beta?', timestamp: '9:15 AM', isOwn: false },
-    ],
-  },
-  {
-    id: 'c5', type: 'clients', contactName: 'Suresh Iyer', contactRole: 'Marketing Director',
-    projectName: 'Campaign Analytics', status: 'follow-up', lastMessage: 'Invoice looks good, will pay by Friday.',
-    lastTime: 'Yesterday', unread: 0, tags: ['billing', 'follow-up'], phone: '+918877665544',
-    messages: [
-      { id: 'm1', senderId: 'suresh', senderName: 'Suresh Iyer', text: 'Invoice received. Looks good.', timestamp: 'Yesterday 2:00 PM', isOwn: false },
-      { id: 'm2', senderId: 'me', senderName: 'You', text: 'Payment due by Friday, please.', timestamp: 'Yesterday 2:30 PM', isOwn: true },
-      { id: 'm3', senderId: 'suresh', senderName: 'Suresh Iyer', text: 'Invoice looks good, will pay by Friday.', timestamp: 'Yesterday 2:45 PM', isOwn: false },
-    ],
-  },
-  {
-    id: 'c6', type: 'clients', contactName: 'Meera Joshi', contactRole: 'CTO',
-    projectName: 'ERP Integration', status: 'closed', lastMessage: 'Project completed. Thanks!',
-    lastTime: 'Dec 12', unread: 0, tags: ['feature'],
-    messages: [
-      { id: 'm1', senderId: 'meera', senderName: 'Meera Joshi', text: 'Everything is working perfectly.', timestamp: 'Dec 12 4:00 PM', isOwn: false },
-      { id: 'm2', senderId: 'me', senderName: 'You', text: 'Glad to hear that! Let us know if you need anything.', timestamp: 'Dec 12 4:10 PM', isOwn: true },
-      { id: 'm3', senderId: 'meera', senderName: 'Meera Joshi', text: 'Project completed. Thanks!', timestamp: 'Dec 12 4:15 PM', isOwn: false },
-    ],
-  },
-]
 
 const STATUS_COLORS: Record<ConvStatus, string> = {
   open: 'bg-green-500/20 text-green-400',
@@ -119,9 +59,11 @@ const TAG_COLORS: Record<ConvTag, string> = {
 const ALL_TAGS: ConvTag[] = ['billing', 'support', 'design', 'bug', 'feature', 'follow-up', 'urgent']
 
 export function MessagingPage() {
+  const { user } = useAuthStore()
   const [activeTab, setActiveTab] = useState<TabType>('developers')
-  const [conversations, setConversations] = useState<Conversation[]>(MOCK_CONVERSATIONS)
-  const [selectedConvId, setSelectedConvId] = useState<string>('c1')
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [selectedConvId, setSelectedConvId] = useState<string>('')
+  const [loadingEmployees, setLoadingEmployees] = useState(true)
   const [search, setSearch] = useState('')
   const [filterStatus, setFilterStatus] = useState<ConvStatus | ''>('')
   const [filterTag, setFilterTag] = useState<ConvTag | ''>('')
@@ -136,6 +78,74 @@ export function MessagingPage() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const selectedConv = conversations.find(c => c.id === selectedConvId) ?? null
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadEmployees = async () => {
+      try {
+        setLoadingEmployees(true)
+        const members = await chatService.getWorkspaceMembers()
+        if (cancelled) return
+        const employeeConversations = members
+          .filter((member) => member.uid !== user?.uid)
+          .map((member): Conversation => ({
+            id: member.uid,
+            contactId: member.uid,
+            type: 'developers',
+            contactName: member.displayName,
+            contactRole: member.role.replace('_', ' '),
+            projectName: member.department
+              ? `${member.department} department`
+              : member.email || 'CRM employee',
+            status: 'open',
+            lastMessage: 'Start a conversation',
+            lastTime: '',
+            unread: 0,
+            tags: [],
+            messages: [],
+            phone: undefined,
+          }))
+        setConversations(employeeConversations)
+      } catch (error) {
+        console.error('Error loading workspace employees:', error)
+      } finally {
+        if (!cancelled) setLoadingEmployees(false)
+      }
+    }
+
+    loadEmployees()
+    return () => { cancelled = true }
+  }, [user?.uid])
+
+  useEffect(() => {
+    if (!selectedConv?.chatId) return
+    return chatService.subscribeMessages(selectedConv.chatId, (messages) => {
+      setConversations((previous) => previous.map((conversation) =>
+        conversation.id === selectedConv.id
+          ? {
+              ...conversation,
+              messages: messages.map((message) => ({
+                id: message.id,
+                senderId: message.senderId,
+                senderName: message.senderName,
+                text: message.text,
+                timestamp: message.createdAt && typeof (message.createdAt as { toDate?: () => Date }).toDate === 'function'
+                  ? (message.createdAt as { toDate: () => Date }).toDate().toLocaleTimeString('en-US', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: true,
+                    })
+                  : 'Just now',
+                isOwn: message.senderId === user?.uid,
+              })),
+              lastMessage: messages.length > 0 ? messages[messages.length - 1].text : 'Start a conversation',
+              lastTime: messages.length > 0 ? 'Now' : '',
+            }
+          : conversation
+      ))
+    })
+  }, [selectedConv?.chatId, selectedConv?.id, user?.uid])
 
   // Scroll to bottom when messages change
   useEffect(() => {
@@ -164,25 +174,46 @@ export function MessagingPage() {
   const unreadByTab = (tab: TabType) =>
     conversations.filter(c => c.type === tab).reduce((s, c) => s + c.unread, 0)
 
-  const selectConv = (id: string) => {
+  const selectConv = async (id: string) => {
     setSelectedConvId(id)
     setConversations(p => p.map(c => c.id === id ? { ...c, unread: 0 } : c))
+    const conversation = conversations.find(c => c.id === id)
+    if (conversation && !conversation.chatId) {
+      const member: WorkspaceChatMember = {
+        uid: conversation.contactId,
+        displayName: conversation.contactName,
+        email: conversation.projectName.includes('@') ? conversation.projectName : '',
+        role: conversation.contactRole.replace(' ', '_') as WorkspaceChatMember['role'],
+      }
+      try {
+        const chatId = await chatService.ensureDirectChat(member)
+        setConversations(p => p.map(c => c.id === id ? { ...c, chatId } : c))
+      } catch (error) {
+        console.error('Error starting conversation:', error)
+      }
+    }
     setTimeout(() => inputRef.current?.focus(), 100)
   }
 
-  const sendMessage = () => {
+  const sendMessage = async () => {
     if (!messageText.trim() || !selectedConv) return
-    const now = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
-    const newMsg: ChatMessage = {
-      id: Date.now().toString(), senderId: 'me', senderName: 'You',
-      text: messageText.trim(), timestamp: now, isOwn: true,
+    try {
+      let chatId = selectedConv.chatId
+      if (!chatId) {
+        const member: WorkspaceChatMember = {
+          uid: selectedConv.contactId,
+          displayName: selectedConv.contactName,
+          email: '',
+          role: selectedConv.contactRole.replace(' ', '_') as WorkspaceChatMember['role'],
+        }
+        chatId = await chatService.ensureDirectChat(member)
+        setConversations(p => p.map(c => c.id === selectedConv.id ? { ...c, chatId } : c))
+      }
+      await chatService.sendMessage(chatId, messageText)
+      setMessageText('')
+    } catch (error) {
+      console.error('Error sending message:', error)
     }
-    setConversations(prev => prev.map(c =>
-      c.id === selectedConv.id
-        ? { ...c, messages: [...c.messages, newMsg], lastMessage: messageText.trim(), lastTime: 'Just now' }
-        : c
-    ))
-    setMessageText('')
   }
 
   const openWaModal = (conv: Conversation) => {
@@ -220,7 +251,7 @@ export function MessagingPage() {
 
           {/* Tab switcher */}
           <div className="flex bg-surface-800 border border-white/10 rounded-xl p-1 gap-1">
-            {(['developers', 'clients'] as TabType[]).map(tab => {
+            {(['developers'] as TabType[]).map(tab => {
               const count = unreadByTab(tab)
               return (
                 <button key={tab} onClick={() => handleTabSwitch(tab)}
@@ -228,8 +259,8 @@ export function MessagingPage() {
                     'flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium transition-all capitalize',
                     activeTab === tab ? 'bg-brand-500 text-white shadow-glow-blue' : 'text-white/40 hover:text-white'
                   )}>
-                  {tab === 'developers' ? <User size={13} /> : <Briefcase size={13} />}
-                  {tab}
+                  <User size={13} />
+                  Employees
                   {count > 0 && (
                     <span className="min-w-[16px] h-4 rounded-full bg-danger text-white text-[10px] flex items-center justify-center px-1 font-semibold">
                       {count}
@@ -265,7 +296,12 @@ export function MessagingPage() {
 
           {/* Conversation list */}
           <div className="flex flex-col gap-1 overflow-y-auto flex-1 -mx-1 px-1">
-            {visibleConvs.length === 0 ? (
+            {loadingEmployees ? (
+              <div className="flex flex-col items-center justify-center py-12 gap-2 text-white/20">
+                <MessageSquare size={28} />
+                <p className="text-sm">Loading employees...</p>
+              </div>
+            ) : visibleConvs.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 gap-2 text-white/20">
                 <MessageSquare size={28} />
                 <p className="text-sm">No conversations</p>
