@@ -30,6 +30,10 @@ export function SignInPage() {
     setError('')
     try {
       const user = await authService.signIn(data.email, data.password)
+      if (!user) {
+        navigate('/setup-workspace')
+        return
+      }
       setUser(user)
       navigate('/dashboard')
     } catch (e: any) {

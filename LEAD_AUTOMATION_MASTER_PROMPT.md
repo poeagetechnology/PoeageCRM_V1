@@ -1,0 +1,36 @@
+# Poeage CRM lead automation implementation prompt
+
+Work as the engineer responsible for integrating lead automation into the existing Poeage CRM. Read the sibling file `LEAD_AUTOMATION_ARCHITECTURE_AND_IMPLEMENTATION_PLAN.md` in full, including all 19 source pages. Use its sections 1–12 for architecture, sequencing and policy decisions. Use its appendix to check field names, methods, routes, metrics and release criteria. This prompt supplies execution instructions. The plan supplies the full scope.
+
+## Establish the baseline
+
+1. Work from the Git root containing `package.json`, `src/App.tsx` and `firebase.json`. The checkout contains a second directory named `PoeageCRM_V1-main`. Resolve the active entry points before editing. Inspect the working diff and preserve existing user changes.
+2. Trace sign-in and workspace selection, membership, routing and sidebar visibility, Firestore rules and indexes, and Client creation through to the existing detail page. Inspect `src/services/firestoreService.ts`, `src/services/workspaceService.ts`, `src/hooks/useAuthStore.ts` and `src/types/index.ts`. Identify which plan assumptions still match the working code. Run the existing lint and build scripts and record baseline failures.
+3. Build a compact requirements table with source section/page, workflow, affected files, acceptance test and status. Consolidate repeated requirements while retaining their source references. Surface conflicts that affect user-visible behavior. Distinguish proposed settings from approved policy, especially conversion authority, onboarding defaults, team visibility and the SLA calendar.
+4. Follow the current request's authorization. For planning, return the affected files, decisions needing an owner and acceptance tests for the first slice. When implementation is authorized, proceed through the authorized slices, validating each before advancing. A pending provider credential or product decision blocks only the behavior that depends on it.
+
+## Deliver in dependency order
+
+| Slice | Implementation outcome | Proof required |
+|---|---|---|
+| Foundation | Add the NestJS API and separate worker, Firebase token verification, workspace membership and record-level permissions, validated DTOs, OpenAPI, scoped repositories and emulator configuration. | With two workspaces, prove that switching the requested workspace, reusing a record ID or accessing Firestore directly cannot reveal or change another workspace's records. |
+| First working journey | From manual or website intake, create and assign a lead, log contact, schedule and complete a follow-up, record Won and convert under the approved policy. | Exercise the actual React routes. Open the resulting Client in the existing CRM. Race a manual conversion against a worker retry and verify one Client link, one conversion event and one onboarding effect when enabled. |
+| Sales operations | Implement the dashboard, list, detail, forms and accessible pipeline with the transition rules in section 6. Deliver archive/restore, duplicates and reviewed merges, attribution, imports, exports and saved views. | Verify a rejected drag restores the previous stage, simultaneous edits surface a revision conflict, and an interrupted CSV import resumes with accurate row-level results. |
+| Automation | Implement all seven starter rules, deterministic scoring, assignment, due jobs, notifications, simulation, pause and replay. Use a transactional outbox, expiring worker leases and stable per-action keys. | Crash a worker after one effect, recover and replay. Verify completed effects occur once. Reschedule a follow-up, pause a rule and record timely contact before an SLA deadline. Confirm obsolete effects are suppressed. |
+| AI and communications beta | Implement the seven AI capabilities and the channels in section 8 behind workspace controls. Present evidence, timestamps, confidence and human decisions per suggested field. Bind outbound approval to the recipient, channel and draft revision. | Exercise provider failure, contradictory evidence, stale suggestions, edited drafts, opt-out after approval and duplicate callbacks using isolated fixtures. Flag each provider requiring live verification. |
+| Reporting | Implement the page 15 metric definitions against authorized cohorts, with consistent dates, currencies and denominators. | Hand-calculate expected values for a fixture with reopened leads, zero eligible records and two currencies. Reconcile dashboard counts with filtered lists and permitted exports. |
+| Advanced and release | Deliver and verify each of the ten advanced increments in section 9 independently. Follow section 11 for staged rollout, monitoring, recovery and rollback. | Record a workflow, permission check and historical-data check for each increment. Rehearse recovery in an isolated environment and identify the evidence still required for release. |
+
+## Preserve the CRM's data contracts
+
+- Derive identity from a verified Firebase token and validate current membership and scope on the server for every protected operation. Apply the same restrictions to children, reports, exports and worker actions. Include workspace and access scope in query keys and clear private state on workspace changes.
+- Keep pre-sale follow-ups in their own model. The existing Task requires a project. Maintain the next follow-up from the earliest pending item and preserve the activity history through rescheduling, closure and merge.
+- Treat Won and Client conversion as distinct operations. Use the existing top-level Client schema and timestamp conventions. Collect missing required values or link a permitted existing Client. Commit the Client link, lead revision, conversion activity and outbox event atomically. A repeat request returns the original result.
+- Implement every method and path on source page 12 and the additional operations in section 7. Publish payloads, validation errors, scopes, cursor ordering and retry behavior before wiring UI calls. Check the seven supporting collections and index requirements against source page 10.
+- Keep research suggestions reviewable and the score reproducible from versioned components. Preserve original attribution and channel opt-outs through duplicates and merges. Recheck consent immediately before delivery. Reconcile unknown provider delivery outcomes before retrying.
+
+## Acceptance and handoff
+
+Run the root `npm run lint` and `npm run build` scripts again. Run the applicable backend, emulator, worker and browser checks using the commands introduced in the implementation. Cover the existing CRM regression flows on source page 16, including invitations, protected routes, Clients, Projects, Tasks, billing and attendance. Verify empty, denied, loading, error and offline states, plus keyboard and mobile operation.
+
+For each completed slice, report the working user journey, changed files, exact commands, observed results and outstanding dependencies. Link each acceptance claim to a test or reproducible observation. Distinguish fixture coverage from live-provider verification and local readiness from deployment. Finish with the requirements table, remaining release gates and a recovery procedure suitable for the release owner.

@@ -1,0 +1,238 @@
+// Slice 1 gate: two workspaces stay isolated through the API.
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import { Harness, leadInput, startHarness, TestUser } from './harness'
+
+describe('foundation: authentication, tenant isolation and roles', () => {
+  let h: Harness
+  let a: { id: string; admin: TestUser }
+  let b: { id: string; admin: TestUser }
+  let leadB: { id: string; revision: number }
+  let followUpB: string
+
+  before(async () => {
+    h = await startHarness()
+    a = await h.createWorkspace('alpha')
+    b = await h.createWorkspace('bravo')
+    const created = await h.api(b.admin, 'POST', '/leads', leadInput())
+    assert.equal(created.status, 201, created.text)
+    leadB = created.body.lead
+    const followUp = await h.api(b.admin, 'POST', `/leads/${leadB.id}/follow-ups`,
+      { type: 'call', title: 'Call back', dueAt: new Date(Date.now() + 86_400_000).toISOString() })
+    assert.equal(followUp.status, 201, followUp.text)
+    followUpB = followUp.body.id
+  })
+
+  after(() => h.close())
+
+  it('serves health without sign-in and OpenAPI beneath /api/v1', async () => {
+    assert.equal((await h.api(null, 'GET', '/health')).status, 200)
+    assert.equal((await h.api(null, 'GET', '/health/ready')).status, 200)
+    const openapi = await h.api(null, 'GET', '/openapi.json')
+    assert.equal(openapi.status, 200)
+    const paths = Object.keys(openapi.body.paths)
+    for (const required of ['/api/v1/auth/me', '/api/v1/leads', '/api/v1/leads/{id}', '/api/v1/leads/{id}/convert']) {
+      assert.ok(paths.includes(required), `missing ${required}`)
+    }
+    // DTO schemas come from the compiler plugin.
+    assert.ok(openapi.body.components.schemas.CreateLeadDto.properties.company)
+  })
+
+  it('rejects missing, malformed, forged and expired tokens', async () => {
+    const missing = await h.api(null, 'GET', '/leads')
+    assert.equal(missing.status, 401)
+    assert.equal(missing.body.error.code, 'UNAUTHENTICATED')
+    assert.ok(missing.body.error.requestId)
+
+    const invalid = await h.api({ ...a.admin, token: 'not-a-token' }, 'GET', '/leads')
+    assert.equal(invalid.status, 401)
+
+    const now = Math.floor(Date.now() / 1000)
+    const part = (v: object) => Buffer.from(JSON.stringify(v)).toString('base64url')
+    const expired = `${part({ alg: 'none', typ: 'JWT' })}.${part({
+      iss: 'https://securetoken.google.com/demo-poeagecrm', aud: 'demo-poeagecrm', sub: a.admin.uid, user_id: a.admin.uid,
+      iat: now - 7200, auth_time: now - 7200, exp: now - 3600,
+    })}.`
+    const expiredResponse = await h.api({ ...a.admin, token: expired }, 'GET', '/leads')
+    assert.equal(expiredResponse.status, 401)
+  })
+
+  it('rejects revoked sessions and removed members', async () => {
+    const member = await h.createUser('sales_user', a.id, 'leaver')
+    assert.equal((await h.api(member, 'GET', '/auth/me')).status, 200)
+
+    await h.store.member(a.id, member.uid).delete()
+    const removed = await h.api(member, 'GET', '/leads')
+    assert.equal(removed.status, 403)
+    assert.equal(removed.body.error.code, 'FORBIDDEN')
+
+    const revoked = await h.createUser('sales_user', a.id, 'revoked')
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    await h.auth.revokeRefreshTokens(revoked.uid)
+    assert.equal((await h.api(revoked, 'GET', '/leads')).status, 401)
+  })
+
+  it('treats a requested workspace as a selection that membership must grant', async () => {
+    const switched = await h.api(a.admin, 'GET', '/leads', undefined, { 'X-Workspace-Id': b.id })
+    assert.equal(switched.status, 403)
+    const traversal = await h.api(a.admin, 'GET', '/leads', undefined, { 'X-Workspace-Id': `${a.id}/members` })
+    assert.equal(traversal.status, 403)
+    const own = await h.api(a.admin, 'GET', '/leads', undefined, { 'X-Workspace-Id': a.id })
+    assert.equal(own.status, 200)
+  })
+
+  it('cannot read or change another workspace by reusing record IDs', async () => {
+    const attempts: [string, string, unknown?][] = [
+      ['GET', `/leads/${leadB.id}`],
+      ['PATCH', `/leads/${leadB.id}`, { revision: leadB.revision, name: 'Hijack' }],
+      ['POST', `/leads/${leadB.id}/assign`, { revision: leadB.revision, assigneeId: a.admin.uid }],
+      ['POST', `/leads/${leadB.id}/status`, { revision: leadB.revision, status: 'lost', lossReason: 'budget' }],
+      ['POST', `/leads/${leadB.id}/archive`, { revision: leadB.revision, reason: 'x' }],
+      ['POST', `/leads/${leadB.id}/convert`, { markWon: true }],
+      ['POST', `/leads/${leadB.id}/convert/request`, { markWon: true }],
+      ['GET', `/leads/${leadB.id}/convert/candidates`],
+      ['GET', `/leads/${leadB.id}/activities`],
+      ['POST', `/leads/${leadB.id}/activities`, { type: 'note', summary: 'x' }],
+      ['GET', `/leads/${leadB.id}/follow-ups`],
+      ['GET', `/leads/${leadB.id}/touches`],
+      ['GET', `/leads/${leadB.id}/duplicates`],
+      ['PATCH', `/follow-ups/${followUpB}`, { action: 'cancel' }],
+      ['POST', `/leads/${leadB.id}/consent`, { revision: leadB.revision, channel: 'email', status: 'opted_out', source: 'x' }],
+    ]
+    for (const [method, path, body] of attempts) {
+      const response = await h.api(a.admin, method, path, body)
+      assert.equal(response.status, 404, `${method} ${path} -> ${response.status} ${response.text}`)
+    }
+    const list = await h.api(a.admin, 'GET', '/leads')
+    assert.equal(list.body.items.length, 0)
+    const followUps = await h.api(a.admin, 'GET', '/follow-ups')
+    assert.equal(followUps.body.items.length, 0)
+    const untouched = await h.api(b.admin, 'GET', `/leads/${leadB.id}`)
+    assert.equal(untouched.body.revision >= leadB.revision, true)
+    assert.notEqual(untouched.body.name, 'Hijack')
+  })
+
+  it('rejects protected fields, bad values and unknown properties', async () => {
+    for (const extra of [{ workspaceId: b.id }, { score: 100 }, { status: 'won' }, { convertedClientId: 'x' }, { createdBy: 'someone' }]) {
+      const response = await h.api(a.admin, 'POST', '/leads', leadInput(extra))
+      assert.equal(response.status, 400, JSON.stringify(extra))
+      assert.equal(response.body.error.code, 'VALIDATION_ERROR')
+    }
+    assert.equal((await h.api(a.admin, 'POST', '/leads', leadInput({ email: 'nope' }))).status, 400)
+    assert.equal((await h.api(a.admin, 'POST', '/leads', leadInput({ source: 'unknown_source' }))).status, 400)
+    assert.equal((await h.api(a.admin, 'GET', '/leads?status=sideways')).status, 400)
+    assert.equal((await h.api(a.admin, 'GET', '/leads?cursor=bm90LWEtY3Vyc29y')).status, 400)
+    const badJson = await h.api(a.admin, 'POST', '/leads', '{"name":')
+    assert.equal(badJson.status, 400)
+    const huge = await h.api(a.admin, 'POST', '/leads', leadInput({ notes: 'x'.repeat(200_000) }))
+    assert.equal(huge.status, 413)
+  })
+
+  it('accepts the specification example payload', async () => {
+    const response = await h.api(a.admin, 'POST', '/leads', {
+      name: 'Contact name', company: 'Example Manufacturing', email: 'contact@example.com', phone: '+919812345678',
+      industry: 'Manufacturing', source: 'website', status: 'new', priority: 'medium', notes: 'Requested a CRM demo',
+    })
+    assert.equal(response.status, 201, response.text)
+  })
+
+  it('gives developer, HR, finance and unapproved platform support no lead access', async () => {
+    for (const role of ['developer', 'hr', 'finance', 'super_admin'] as const) {
+      const user = await h.createUser(role, a.id)
+      assert.equal((await h.api(user, 'GET', '/leads')).status, 403, role)
+      assert.equal((await h.api(user, 'POST', '/leads', leadInput())).status, 403, role)
+      assert.equal((await h.api(user, 'GET', '/settings')).status, 403, role)
+    }
+  })
+
+  it('allows only explicit grants and approved, time-limited support access', async () => {
+    const finance = await h.createUser('finance', a.id, 'granted-finance')
+    const support = await h.createUser('super_admin', a.id, 'support')
+    const settings = (await h.api(a.admin, 'GET', '/settings')).body
+    const update = await h.api(a.admin, 'PATCH', '/settings', {
+      revision: settings.revision,
+      changes: {
+        access: {
+          grants: { [finance.uid]: [{ permission: 'lead.read', scope: 'workspace' }] },
+          supportPolicy: { approved: true, expiresAt: new Date(Date.now() + 3_600_000).toISOString() },
+        },
+      },
+    })
+    assert.equal(update.status, 200, update.text)
+    assert.equal((await h.api(finance, 'GET', '/leads')).status, 200)
+    assert.equal((await h.api(finance, 'POST', '/leads', leadInput())).status, 403)
+    assert.equal((await h.api(support, 'GET', '/leads')).status, 200)
+    assert.equal((await h.api(support, 'POST', '/leads', leadInput())).status, 403)
+    h.clock.advance(2 * 3_600_000)
+    assert.equal((await h.api(support, 'GET', '/leads')).status, 403)
+    h.clock.reset()
+  })
+
+  it('limits sales users to their own leads and the queue to authorized claimers', async () => {
+    const salesOne = await h.createUser('sales_user', a.id, 'sales-one')
+    const salesTwo = await h.createUser('sales_user', a.id, 'sales-two')
+    const mine = (await h.api(salesOne, 'POST', '/leads', leadInput())).body.lead
+    assert.equal(mine.assignedTo, salesOne.uid)
+
+    assert.equal((await h.api(salesTwo, 'GET', `/leads/${mine.id}`)).status, 404)
+    const otherList = await h.api(salesTwo, 'GET', '/leads?owner=' + salesOne.uid)
+    assert.equal(otherList.body.items.length, 0)
+    const steal = await h.api(salesOne, 'POST', '/leads', leadInput({ assignedTo: salesTwo.uid }))
+    assert.equal(steal.status, 403)
+    const reassign = await h.api(salesOne, 'POST', `/leads/${mine.id}/assign`, { revision: mine.revision, assigneeId: salesTwo.uid })
+    assert.equal(reassign.status, 403)
+
+    const queued = (await h.api(a.admin, 'POST', '/leads', leadInput())).body.lead
+    assert.equal(queued.assignedTo, null)
+    assert.equal((await h.api(salesOne, 'GET', `/leads/${queued.id}`)).status, 200)
+    const editQueued = await h.api(salesOne, 'PATCH', `/leads/${queued.id}`, { revision: queued.revision, priority: 'high' })
+    assert.equal(editQueued.status, 403)
+
+    // Two claimers race: exactly one wins.
+    const results = await Promise.all([
+      h.api(salesOne, 'POST', `/leads/${queued.id}/claim`),
+      h.api(salesTwo, 'POST', `/leads/${queued.id}/claim`),
+    ])
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409], results.map((r) => r.text).join('\n'))
+
+    const settings = (await h.api(a.admin, 'GET', '/settings')).body
+    await h.api(a.admin, 'PATCH', '/settings', { revision: settings.revision, changes: { access: { claimerRoles: ['admin'] } } })
+    const hidden = (await h.api(a.admin, 'POST', '/leads', leadInput())).body.lead
+    assert.equal((await h.api(salesOne, 'GET', `/leads/${hidden.id}`)).status, 404)
+    assert.equal((await h.api(salesOne, 'POST', `/leads/${hidden.id}/claim`)).status, 403)
+    const unassigned = await h.api(salesOne, 'GET', '/leads?owner=unassigned')
+    assert.equal(unassigned.body.items.length, 0)
+  })
+
+  it('gives team leads their team only, and assignment within it', async () => {
+    const lead = await h.createUser('team_lead', b.id, 'lead')
+    const member = await h.createUser('sales_user', b.id, 'member')
+    const outsider = await h.createUser('sales_user', b.id, 'outsider')
+    const settings = (await h.api(b.admin, 'GET', '/settings')).body
+    await h.api(b.admin, 'PATCH', '/settings', {
+      revision: settings.revision,
+      changes: { access: { teams: [{ id: 't1', name: 'North', leadIds: [lead.uid], memberIds: [member.uid] }] } },
+    })
+    const inTeam = (await h.api(b.admin, 'POST', '/leads', leadInput({ assignedTo: member.uid }))).body.lead
+    const outTeam = (await h.api(b.admin, 'POST', '/leads', leadInput({ assignedTo: outsider.uid }))).body.lead
+
+    const list = await h.api(lead, 'GET', '/leads?pageSize=100')
+    const ids = list.body.items.map((l: any) => l.id)
+    assert.ok(ids.includes(inTeam.id))
+    assert.ok(!ids.includes(outTeam.id))
+    assert.equal((await h.api(lead, 'GET', `/leads/${outTeam.id}`)).status, 404)
+    const toOutsider = await h.api(lead, 'POST', `/leads/${inTeam.id}/assign`, { revision: inTeam.revision, assigneeId: outsider.uid })
+    assert.equal(toOutsider.status, 403)
+    const toSelf = await h.api(lead, 'POST', `/leads/${inTeam.id}/assign`, { revision: inTeam.revision, assigneeId: lead.uid })
+    assert.equal(toSelf.status, 200, toSelf.text)
+  })
+
+  it('allows only listed origins to call the API from a browser', async () => {
+    const allowed = await fetch(`${h.url}/health`, { headers: { Origin: 'http://localhost:5173' } })
+    assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:5173')
+    const denied = await fetch(`${h.url}/health`, { headers: { Origin: 'https://attacker.example' } })
+    assert.equal(denied.headers.get('access-control-allow-origin'), null)
+    assert.equal(allowed.headers.get('x-powered-by'), null)
+    assert.equal(allowed.headers.get('x-content-type-options'), 'nosniff')
+  })
+})
