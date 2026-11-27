@@ -18,7 +18,7 @@ interface SignUpInvite {
   inviteId: string;
 }
 
-const INVITABLE_ROLES: UserRole[] = ["project_manager", "team_lead", "developer", "hr", "finance"];
+const INVITABLE_ROLES: UserRole[] = ["project_manager", "team_lead", "sales_user", "developer", "hr", "finance"];
 const PENDING_INVITE_KEY = "poeagecrm-pending-invite";
 const ACCOUNT_SETUP_KEY = "poeagecrm-account-setup";
 

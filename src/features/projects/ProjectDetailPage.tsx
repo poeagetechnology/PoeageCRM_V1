@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, Briefcase, Calendar, DollarSign, Users, Plus, Pencil, Trash2 } from 'lucide-react'
-import { projectsService, tasksService, clientsService } from '@/services/firestoreService'
+import { ArrowLeft, Briefcase, Calendar, DollarSign, Plus, Pencil, Trash2 } from 'lucide-react'
+import { projectsService, tasksService } from '@/services/firestoreService'
 import { Button, Badge, LoadingSpinner, ProgressBar, Table, Modal, Input, Select, Textarea, ConfirmDialog } from '@/components/ui'
 import { formatDate, formatCurrency, statusLabels } from '@/lib/utils'
 import type { Project, Task } from '@/types'
@@ -41,6 +41,7 @@ export function ProjectDetailPage() {
     }
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [id])
 
   const openTaskModal = (task?: Task) => {

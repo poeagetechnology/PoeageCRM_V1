@@ -18,6 +18,7 @@ export function PunchInOutPage() {
     loadTodayRecord();
     const timer = setInterval(() => setTime(new Date()), 1000);
     return () => clearInterval(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loadTodayRecord = async () => {

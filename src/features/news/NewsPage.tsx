@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Bookmark, BookmarkCheck, Circle, ExternalLink, RefreshCw, TrendingUp, Clock, Tag } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Circle, RefreshCw, TrendingUp, Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/hooks/useToast'
 
@@ -135,6 +135,7 @@ export function NewsPage() {
       })
     }, 60000)
     return () => clearTimeout(timer)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const toggleCategory = (cat: Category) => {

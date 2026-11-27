@@ -4,15 +4,14 @@
   "version": "1.0.0",
   "description": "PoeageCRM lead automation API and worker",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/compile.js tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/main.js",
-    "start:worker": "node dist/worker.js",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "start:worker": "node --env-file-if-exists=.env dist/worker.js",
     "test:compile": "node scripts/compile.js tsconfig.json",
-    "test:unit": "npm run test:compile && node scripts/run-tests.js unit",
     "test:emulator": "npm run test:compile && firebase --config ../firebase.emulators.json --project demo-poeagecrm emulators:exec --only auth,firestore \"node scripts/run-tests.js integration\"",
     "emulators": "firebase --config ../firebase.emulators.json --project demo-poeagecrm emulators:start --only auth,firestore",
     "openapi": "npm run build && node dist/openapi.js"

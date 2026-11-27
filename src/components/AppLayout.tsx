@@ -2,7 +2,7 @@ import { Outlet } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Moon, Sun } from 'lucide-react'
 import { useTheme } from '@/hooks/useTheme'
-import { AIAssistantWithSettings } from '@/features/assistant/AIAssistant'
+import { AIAssistant } from '@/features/assistant/AIAssistant'
 
 export function AppLayout() {
   const { isDark, toggleTheme } = useTheme()
@@ -26,7 +26,7 @@ export function AppLayout() {
         <Outlet />
       </main>
       {/* AI Assistant — floats over the entire layout */}
-      <AIAssistantWithSettings />
+      <AIAssistant />
     </div>
   )
 }

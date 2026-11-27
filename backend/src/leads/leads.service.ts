@@ -621,6 +621,8 @@ export class LeadsService {
     const changes: Partial<Lead> = {
       ...contactChanges,
       status: to,
+      // A custom sub-stage belongs to one canonical stage.
+      pipelineStage: null,
       stageEnteredAt: ts(ctx.now),
       stagesEntered: { ...lead.stagesEntered, [to]: lead.stagesEntered[to] ?? ts(ctx.now) },
       qualification,

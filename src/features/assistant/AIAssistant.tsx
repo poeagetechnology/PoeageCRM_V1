@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
-import { Mic, MicOff, Send, X, Bot, Settings, Zap, Loader2 } from 'lucide-react'
+import { Mic, MicOff, Send, X, Bot, Zap, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { api, ApiError } from '@/lib/api'
 
 // ─── Types ───────────────────────────────────────────────
 interface Message {
@@ -17,18 +18,6 @@ const QUICK_COMMANDS = [
   'Summarize recent activity',
   'Who needs follow-up?',
 ]
-
-const SYSTEM_PROMPT = `You are an AI assistant for PoeageCRM, a professional agency CRM.
-You help users with: projects, clients, invoices, employees, attendance, and scheduling.
-
-Current CRM snapshot:
-- Clients: Riya Kapoor (Mobile App MVP), Suresh Iyer (Campaign Analytics), Meera Joshi (ERP Integration)
-- Active Projects: E-Commerce Platform (65%), Brand Redesign (40%), SaaS Dashboard (80%)
-- Overdue Invoice: INV-002 — Suresh Iyer — ₹53,100 (incl. GST)
-- Team: Arjun Mehta (Lead Dev), Priya Sharma (Designer), Kiran Nair (Backend), Rajesh Rao (QA), Meena Das (Ops)
-- Upcoming: E-Commerce deadline in 3 days, SaaS launch in 10 days
-
-Be concise, professional, and structured. Use bullet points for lists.`
 
 // ─── Waveform ─────────────────────────────────────────────
 function Waveform() {
@@ -69,6 +58,15 @@ function TypingDots() {
 }
 
 // ─── Message renderer ─────────────────────────────────────
+/** Renders **bold** with React elements. Reply text is never interpreted as HTML. */
+function Bold({ text, className }: { text: string; className?: string }) {
+  return (
+    <>
+      {text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i} className={className}>{part}</strong> : part))}
+    </>
+  )
+}
+
 function MessageContent({ text }: { text: string }) {
   return (
     <div className="space-y-0.5">
@@ -79,11 +77,10 @@ function MessageContent({ text }: { text: string }) {
         if (bold) return <div key={i} className="font-semibold text-white text-xs mt-1.5 first:mt-0">{bold[1]}</div>
         // Bullet
         if (line.startsWith('• ') || line.startsWith('- ')) {
-          const content = line.slice(2)
           return (
             <div key={i} className="flex gap-1.5 text-white/75 text-xs">
               <span className="text-brand-400 shrink-0 mt-px">•</span>
-              <span dangerouslySetInnerHTML={{ __html: content.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>') }} />
+              <span><Bold text={line.slice(2)} /></span>
             </div>
           )
         }
@@ -91,8 +88,7 @@ function MessageContent({ text }: { text: string }) {
         if (line.startsWith('_') && line.endsWith('_')) {
           return <div key={i} className="italic text-white/35 text-xs">{line.slice(1, -1)}</div>
         }
-        return <div key={i} className="text-white/70 text-xs leading-relaxed"
-          dangerouslySetInnerHTML={{ __html: line.replace(/\*\*(.+?)\*\*/g, '<strong class="text-white/90">$1</strong>') }} />
+        return <div key={i} className="text-white/70 text-xs leading-relaxed"><Bold text={line} className="text-white/90" /></div>
       })}
     </div>
   )
@@ -111,14 +107,17 @@ function getMockReply(query: string): string {
   const match = MOCK_REPLIES.find(([re]) => re.test(query))
   return match
     ? match[1]
-    : `I can help with that! Based on your CRM data:\n\n_Your query: "${query}"_\n\nFor full AI-powered answers, add your Anthropic API key via the ⚙️ settings button.`
+    : `I can help with that once the AI service is configured.\n\n_Your query: "${query}"_`
 }
 
-// ─── Main component ───────────────────────────────────────
-interface AIAssistantProps { apiKey: string }
+// Shown on every canned reply so sample data is never mistaken for CRM data.
+const DEMO_NOTICE = '_Demo reply with sample data. It is not from your CRM._\n\n'
+const DEMO_CODES = ['PROVIDER_UNAVAILABLE', 'API_UNREACHABLE', 'OFFLINE']
 
-export function AIAssistant({ apiKey }: AIAssistantProps) {
+// ─── Main component ───────────────────────────────────────
+export function AIAssistant() {
   const [open, setOpen] = useState(false)
+  const [demo, setDemo] = useState(false)
   const [messages, setMessages] = useState<Message[]>([{
     id: '0', role: 'assistant',
     content: "Hi! I'm your CRM assistant.\n\nAsk me about projects, invoices, clients, or employees — or tap a quick command below.",
@@ -139,6 +138,15 @@ export function AIAssistant({ apiKey }: AIAssistantProps) {
     if (open) setTimeout(() => inputRef.current?.focus(), 150)
   }, [open])
 
+  // Earlier versions kept a provider key in this browser. Remove it.
+  useEffect(() => {
+    try {
+      localStorage.removeItem('crm_ai_key')
+    } catch {
+      // Storage can be unavailable in private windows; there is then nothing to remove.
+    }
+  }, [])
+
   // cleanup listen timer on unmount
   useEffect(() => () => { if (listenTimer.current) clearTimeout(listenTimer.current) }, [])
 
@@ -151,38 +159,17 @@ export function AIAssistant({ apiKey }: AIAssistantProps) {
     setLoading(true)
 
     try {
-      if (!apiKey) {
-        await new Promise(r => setTimeout(r, 700 + Math.random() * 400))
-        const reply = getMockReply(q)
-        setMessages(p => [...p, { id: Date.now().toString(), role: 'assistant', content: reply, timestamp: new Date() }])
-      } else {
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': apiKey,
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
-          },
-          body: JSON.stringify({
-            model: 'claude-sonnet-4-6',
-            max_tokens: 1024,
-            system: SYSTEM_PROMPT,
-            messages: [
-              ...messages.filter(m => m.id !== '0').map(m => ({ role: m.role, content: m.content })),
-              { role: 'user', content: q },
-            ],
-          }),
-        })
-        if (!res.ok) throw new Error(`API error ${res.status}`)
-        const data = await res.json()
-        const reply = data.content?.[0]?.text ?? "Sorry, I couldn't process that."
-        setMessages(p => [...p, { id: Date.now().toString(), role: 'assistant', content: reply, timestamp: new Date() }])
-      }
+      // The server holds the provider key and adds only data this user may see.
+      const history = [...messages.filter(m => m.id !== '0'), userMsg].slice(-20).map(m => ({ role: m.role, content: m.content.slice(0, 4000) }))
+      const { reply } = await api.post<{ reply: string }>('/assistant/chat', { messages: history })
+      setDemo(false)
+      setMessages(p => [...p, { id: crypto.randomUUID(), role: 'assistant', content: reply, timestamp: new Date() }])
     } catch (err) {
+      const unavailable = err instanceof ApiError && DEMO_CODES.includes(err.code)
+      setDemo(unavailable)
       setMessages(p => [...p, {
-        id: Date.now().toString(), role: 'assistant',
-        content: '⚠️ Network error. Check your connection or API key in settings.',
+        id: crypto.randomUUID(), role: 'assistant',
+        content: unavailable ? DEMO_NOTICE + getMockReply(q) : `⚠️ ${err instanceof Error ? err.message : 'The assistant could not reply.'}`,
         timestamp: new Date(),
       }])
     } finally {
@@ -253,7 +240,7 @@ export function AIAssistant({ apiKey }: AIAssistantProps) {
             </div>
             <div>
               <div className="text-sm font-semibold text-white leading-none">CRM Assistant</div>
-              <div className="text-[10px] text-white/40 mt-0.5">{apiKey ? 'Claude AI · Ready' : 'Demo mode · Add API key'}</div>
+              <div className="text-[10px] text-white/40 mt-0.5">{demo ? 'Demo mode · AI service unavailable' : 'Claude AI'}</div>
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -357,62 +344,6 @@ export function AIAssistant({ apiKey }: AIAssistantProps) {
           </div>
         </div>
       </div>
-    </>
-  )
-}
-
-// ─── Settings wrapper ─────────────────────────────────────
-export function AIAssistantWithSettings() {
-  const [apiKey, setApiKey] = useState(() => {
-    try { return localStorage.getItem('crm_ai_key') ?? '' } catch { return '' }
-  })
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [keyInput, setKeyInput] = useState('')
-
-  const openSettings = () => { setKeyInput(apiKey); setSettingsOpen(true) }
-
-  const saveKey = () => {
-    const k = keyInput.trim()
-    setApiKey(k)
-    try { localStorage.setItem('crm_ai_key', k) } catch {}
-    setSettingsOpen(false)
-  }
-
-  return (
-    <>
-      <AIAssistant apiKey={apiKey} />
-
-      {/* Settings gear */}
-      <button onClick={openSettings} title="Configure AI API Key"
-        className="fixed bottom-6 right-20 z-50 w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110 border border-white/10 hover:border-white/25"
-        style={{ backgroundColor: 'var(--card-bg)' }}>
-        <Settings size={13} className="text-white/35 hover:text-white transition-colors" />
-      </button>
-
-      {/* API Key panel */}
-      {settingsOpen && (
-        <div className="fixed bottom-16 right-20 z-50 rounded-xl shadow-2xl p-4 w-72"
-          style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-soft)' }}>
-          <div className="flex items-center justify-between mb-3">
-            <div className="text-sm font-semibold text-white">Anthropic API Key</div>
-            <button onClick={() => setSettingsOpen(false)} className="text-white/30 hover:text-white transition-colors"><X size={14} /></button>
-          </div>
-          <p className="text-xs text-white/40 mb-3 leading-relaxed">
-            Your key is stored locally in the browser. Without a key, demo responses are used.
-          </p>
-          <input type="password" className="input text-xs py-2 mb-2 font-mono" placeholder="sk-ant-api03-…"
-            value={keyInput} onChange={e => setKeyInput(e.target.value)} autoFocus />
-          <div className="flex gap-2">
-            <button onClick={() => { setKeyInput(''); setApiKey(''); try { localStorage.removeItem('crm_ai_key') } catch {} setSettingsOpen(false) }}
-              className="flex-1 text-xs py-1.5 text-center rounded-lg border border-white/10 text-white/40 hover:text-white transition-colors">
-              Clear Key
-            </button>
-            <button onClick={saveKey} className="flex-1 text-xs py-1.5 text-center rounded-lg bg-brand-500 hover:bg-brand-600 text-white transition-colors font-medium">
-              Save Key
-            </button>
-          </div>
-        </div>
-      )}
     </>
   )
 }

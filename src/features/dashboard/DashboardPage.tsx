@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  AreaChart, Area, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, PieChart, Pie, Cell,
 } from 'recharts'
 import {
-  Users, Briefcase, CheckSquare, DollarSign, TrendingUp,
+  Users, Briefcase, CheckSquare,
   Clock, AlertCircle, ArrowRight, UserCog,
 } from 'lucide-react'
-import { StatCard, Badge, Avatar, ProgressBar, LoadingSpinner } from '@/components/ui'
+import { StatCard, Badge, ProgressBar, LoadingSpinner } from '@/components/ui'
+import { useAuthStore } from '@/hooks/useAuthStore'
 import { clientsService, projectsService, tasksService, employeesService } from '@/services/firestoreService'
-import { formatCurrency, formatDate, statusColors } from '@/lib/utils'
+import { formatCurrency, formatDate } from '@/lib/utils'
 import type { Project, Task } from '@/types'
 
 const revenueData = [
@@ -56,7 +57,8 @@ export function DashboardPage() {
           clientsService.getAll(),
           projectsService.getAll(),
           tasksService.getAll(),
-          employeesService.getAll(),
+          // Sales users cannot read the employee directory.
+          useAuthStore.getState().user?.role === 'sales_user' ? Promise.resolve([]) : employeesService.getAll(),
         ])
         setStats({ clients: clients.length, projects: projects.length, tasks: tasks.length, employees: employees.length })
         setRecentProjects(projects.slice(0, 5))

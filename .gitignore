@@ -37,3 +37,16 @@ dist-ssr/
 # OS
 .DS_Store
 Thumbs.db
+
+# Backend
+backend/dist/
+backend/dist-test/
+backend/openapi.json
+*-debug.log
+.firebase/
+
+# Never commit Google service-account keys
+*service-account*.json
+*serviceAccount*.json
+*-firebase-adminsdk-*.json
+backend/.env

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Plus, UserCog, Mail, Phone, Pencil, Trash2, ExternalLink } from 'lucide-react'
+import { Plus, UserCog, Mail, Phone, Pencil, Trash2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import {
   Button, Badge, SearchInput, Modal, Input, Select, Avatar,

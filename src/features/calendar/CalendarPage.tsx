@@ -2,6 +2,8 @@ import { useState, Fragment } from 'react'
 import { ChevronLeft, ChevronRight, Plus, Calendar, Clock, User, Briefcase, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/ui'
+import { Link } from 'react-router-dom'
+import { useApi } from '@/features/leads/shared'
 
 // ─── Types ───────────────────────────────────────────────
 type EventType = 'meeting' | 'deadline' | 'follow-up' | 'review'
@@ -65,7 +67,23 @@ type FilterType = EventType | ''
 export function CalendarPage() {
   const [view, setView] = useState<'month' | 'week'>('month')
   const [currentDate, setCurrentDate] = useState(new Date())
-  const [events, setEvents] = useState<CalEvent[]>(INITIAL_EVENTS)
+  const [localEvents, setEvents] = useState<CalEvent[]>(INITIAL_EVENTS)
+  // Pending lead follow-ups are shown read-only. Their only completion state lives on the lead.
+  const leadFollowUps = useApi<{ items: any[] }>(['calendar-follow-ups'], '/follow-ups', { pageSize: 100 })
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const events: CalEvent[] = [
+    ...localEvents,
+    ...(leadFollowUps.data?.items ?? []).map((f): CalEvent => {
+      const due = new Date(f.dueAt)
+      return {
+        id: `lead:${f.leadId}:${f.id}`, title: f.title, type: 'follow-up',
+        date: `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}`,
+        time: `${pad(due.getHours())}:${pad(due.getMinutes())}`,
+        client: f.lead.company, assignee: '', notes: 'Lead follow-up. Complete or reschedule it on the lead.',
+        color: EVENT_COLORS['follow-up'],
+      }
+    }),
+  ]
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState<EventForm>({ ...EMPTY_FORM })
@@ -391,10 +409,16 @@ export function CalendarPage() {
               )}
             </div>
             <div className="flex gap-2 mt-4 pt-4 border-t border-white/5">
-              <button onClick={() => { openEdit(selectedEvent); setSelectedEvent(null) }}
-                className="flex-1 btn-secondary text-xs justify-center">Edit</button>
-              <button onClick={() => deleteEvent(selectedEvent.id)}
-                className="btn-danger text-xs">Delete</button>
+              {selectedEvent.id.startsWith('lead:') ? (
+                <Link to={`/leads/${selectedEvent.id.split(':')[1]}`} className="flex-1 btn-secondary text-xs justify-center">Open lead</Link>
+              ) : (
+                <>
+                  <button onClick={() => { openEdit(selectedEvent); setSelectedEvent(null) }}
+                    className="flex-1 btn-secondary text-xs justify-center">Edit</button>
+                  <button onClick={() => deleteEvent(selectedEvent.id)}
+                    className="btn-danger text-xs">Delete</button>
+                </>
+              )}
             </div>
           </div>
         </div>

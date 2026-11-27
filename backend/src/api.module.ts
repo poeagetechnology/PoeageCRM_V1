@@ -1,16 +1,20 @@
 import { DynamicModule, Injectable, Module } from '@nestjs/common'
 import { APP_FILTER, APP_GUARD } from '@nestjs/core'
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
+import { AdvancedController } from './advanced/advanced.controller'
+import { AiController, CallbacksController, DraftsController } from './ai/ai.controller'
 import { AuthGuard } from './auth/auth.guard'
+import { AutomationController } from './automation/automation.controller'
 import { Clock } from './common/clock'
 import { ApiExceptionFilter } from './common/exception.filter'
 import { AppConfig } from './config/config'
 import { CoreModule } from './core.module'
+import { DomainModule } from './domain.module'
 import { HealthController } from './health/health.controller'
+import { ImportsController } from './imports/imports.controller'
+import { InsightsController, LeadExportController } from './insights/insights.controller'
 import { IntakeController } from './intake/intake.controller'
-import { IntakeService } from './intake/intake.service'
 import { DuplicatesController, FollowUpsController, LeadsController } from './leads/leads.controller'
-import { LeadsDomainModule } from './leads/leads.module'
 import { SettingsController } from './settings/settings.controller'
 
 @Injectable()
@@ -29,11 +33,16 @@ export class ApiModule {
       imports: [
         CoreModule.register(config, clock),
         ThrottlerModule.forRoot({ throttlers: [{ ttl: 60_000, limit: config.rateLimits.defaultPerMinute }] }),
-        LeadsDomainModule,
+        DomainModule,
       ],
-      controllers: [HealthController, SettingsController, LeadsController, FollowUpsController, DuplicatesController, IntakeController],
+      controllers: [
+        HealthController, SettingsController,
+        // Must precede LeadsController so "/leads/export" is matched first.
+        LeadExportController,
+        LeadsController, FollowUpsController, DuplicatesController, IntakeController, ImportsController, InsightsController,
+        AutomationController, AiController, DraftsController, CallbacksController, AdvancedController,
+      ],
       providers: [
-        IntakeService,
         { provide: APP_GUARD, useClass: ClientThrottlerGuard },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },

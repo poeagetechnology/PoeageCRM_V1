@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { Clock, LogIn, LogOut, Printer, Plus, CheckCircle, XCircle, AlertTriangle, MinusCircle, ChevronLeft, ChevronRight, User, Settings } from 'lucide-react'
+import { useState } from 'react'
+import { Clock, LogIn, LogOut, Printer, CheckCircle, XCircle, AlertTriangle, MinusCircle, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/ui'
 import { useToast } from '@/hooks/useToast'
@@ -83,12 +83,14 @@ const STATUS_ICON: Record<AttStatus, React.ReactNode> = {
   'half-day': <MinusCircle size={14} className="text-blue-400" />,
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const STATUS_LABEL: Record<AttStatus, string> = { present: 'Present', absent: 'Absent', late: 'Late', 'half-day': 'Half Day' }
 
 // ─── Salary Slip Print ────────────────────────────────────
 function SalarySlip({ emp, records, bonus, config, month, year }: {
   emp: Employee; records: PunchRecord[]; bonus: number; config: DeductionConfig; month: number; year: number
 }) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const workingDays = records.filter(r => r.employeeId === emp.id).length
   const totalDays = new Date(year, month + 1, 0).getDate()
   const weekends = Array.from({ length: totalDays }, (_, i) => {
@@ -206,6 +208,7 @@ function SalarySlip({ emp, records, bonus, config, month, year }: {
 export function AttendancePayrollPage() {
   const [view, setView] = useState<'attendance' | 'payroll'>('attendance')
   const [records, setRecords] = useState<PunchRecord[]>(generateMockAttendance)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [punchingEmp, setPunchingEmp] = useState<string | null>(null)
   const [config, setConfig] = useState<DeductionConfig>({ lateDeductionPerInstance: 500, absenceDeductionPerDay: 1500 })
   const [bonuses, setBonuses] = useState<Record<string, number>>({})

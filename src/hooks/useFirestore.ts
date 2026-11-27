@@ -38,6 +38,7 @@ export function useFirestoreList<T>(
     } finally {
       setLoading(false)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled])
 
   useEffect(() => { fetch() }, [fetch])
@@ -62,6 +63,7 @@ export function useFirestoreItem<T>(service: FirestoreService<T>, id?: string) {
     } finally {
       setLoading(false)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
   useEffect(() => { fetch() }, [fetch])

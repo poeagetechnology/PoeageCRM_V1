@@ -8,7 +8,7 @@ import {
 } from '@/components/ui'
 import { clientsService } from '@/services/firestoreService'
 import { formatDate, statusLabels } from '@/lib/utils'
-import type { Client, ClientStatus, OnboardingStage } from '@/types'
+import type { Client } from '@/types'
 
 const STATUS_OPTIONS = ['active', 'prospect', 'inactive', 'churned'].map(v => ({ value: v, label: statusLabels[v] }))
 const STAGE_OPTIONS = ['lead', 'proposal', 'negotiation', 'onboarded', 'completed'].map(v => ({ value: v, label: statusLabels[v] }))

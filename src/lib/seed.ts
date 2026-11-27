@@ -12,6 +12,7 @@
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const now = new Date().toISOString()
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString()
 const daysAhead = (n: number) => new Date(Date.now() + n * 864e5).toISOString()

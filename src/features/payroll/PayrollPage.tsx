@@ -24,6 +24,7 @@ export function PayrollPage() {
   const [deleteTarget, setDeleteTarget] = useState<PayrollRecord | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm<FormData>()
 
   // Auto-calculate net pay

@@ -47,6 +47,7 @@ export type UserRole =
   | "admin"
   | "project_manager"
   | "team_lead"
+  | "sales_user"
   | "developer"
   | "hr"
   | "finance";

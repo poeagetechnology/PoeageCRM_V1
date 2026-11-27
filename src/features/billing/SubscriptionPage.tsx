@@ -262,6 +262,7 @@ export function SubscriptionPage() {
               <option value="developer">Developer</option>
               <option value="project_manager">Project Manager</option>
               <option value="team_lead">Team Lead</option>
+              <option value="sales_user">Sales</option>
               <option value="hr">HR</option>
               <option value="finance">Finance</option>
             </select>

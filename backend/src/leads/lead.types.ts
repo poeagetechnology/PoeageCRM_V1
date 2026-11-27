@@ -80,6 +80,8 @@ export interface Lead {
   sourceDetail: string | null
   campaignId: string | null
   status: LeadStage
+  /** Optional custom-pipeline sub-stage. Always maps to the canonical "status". */
+  pipelineStage?: { pipelineId: string; version: number; stageId: string; label: string } | null
   /** Derived from status; lets dashboard totals and list filters share one predicate. */
   isOpen: boolean
   priority: LeadPriority

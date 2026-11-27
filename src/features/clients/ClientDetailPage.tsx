@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, Building2, Mail, Phone, MapPin, Plus, Pencil, Trash2, User } from 'lucide-react'
+import { ArrowLeft, Building2, Mail, Phone, MapPin, Plus, Pencil, Trash2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { clientsService, contactsService, projectsService } from '@/services/firestoreService'
 import { Button, Badge, Modal, Input, LoadingSpinner, ProgressBar, Table, ConfirmDialog } from '@/components/ui'
@@ -38,6 +38,7 @@ export function ClientDetailPage() {
     }
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [id])
 
   const openContactModal = (c?: Contact) => {

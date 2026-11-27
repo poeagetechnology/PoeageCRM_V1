@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  LineChart, Line, PieChart, Pie, Cell, AreaChart, Area, Legend,
+  Line, PieChart, Pie, Cell, AreaChart, Area,
 } from 'recharts'
-import { Download, TrendingUp, Users, Briefcase, DollarSign } from 'lucide-react'
+import { Download, Users, Briefcase, DollarSign } from 'lucide-react'
 import { Button, LoadingSpinner, StatCard } from '@/components/ui'
 import { clientsService, projectsService, tasksService, employeesService } from '@/services/firestoreService'
 import { formatCurrency } from '@/lib/utils'

@@ -27,10 +27,12 @@ export function AttendanceHistoryPage() {
 
   useEffect(() => {
     loadAttendance();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode]);
 
   useEffect(() => {
     filterRecords();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchTerm, startDate, endDate, records]);
 
   const loadAttendance = async () => {

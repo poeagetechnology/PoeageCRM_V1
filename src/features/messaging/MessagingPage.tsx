@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import {
-  MessageSquare, Search, Send, AlertCircle, X, Phone,
+  MessageSquare, Search, Send, AlertCircle, Phone,
   CheckCheck, User, Briefcase, Star,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'

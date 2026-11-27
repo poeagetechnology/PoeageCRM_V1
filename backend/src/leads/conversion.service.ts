@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { DocumentReference, FieldValue, Transaction } from 'firebase-admin/firestore'
 import { AuditService } from '../audit/audit.service'
 import { Clock } from '../common/clock'
+import { retryOnContention } from '../common/contention'
 import { ApiError, forbidden, invalid, notFound } from '../common/errors'
 import { stableId } from '../common/hash'
 import { serialize, ts } from '../common/serialize'
@@ -28,7 +29,7 @@ export function buildClientFields(lead: Lead, overrides: ClientDetailsDto | unde
   for (const field of REQUIRED_CLIENT_FIELDS) {
     const value = (overrides?.[field] ?? lead[field] ?? '').toString().trim()
     if (value) values[field] = value
-    else missing[`client.${field}`] = `The Client record needs a ${field}.`
+    else missing[`client.${field}`] = `The Client record needs ${/^[aeiou]/.test(field) ? 'an' : 'a'} ${field}.`
   }
   return { values, missing }
 }
@@ -77,7 +78,8 @@ export class ConversionService {
     const activityActor = options.activityActor ?? actor.activityActor()
     const origin = options.origin ?? actor.origin()
 
-    return this.store.db.runTransaction(async (tx) => {
+    // Safe to repeat: an aborted attempt saved nothing, and a recorded link is returned as is.
+    return retryOnContention(() => this.store.db.runTransaction(async (tx) => {
       const ctx: DomainContext = { store: this.store, settings: await this.settings.getInTx(tx, actor.workspaceId), now: this.clock.now() }
       if (options.effect) {
         const done = await tx.get(options.effect.ref)
@@ -194,14 +196,15 @@ export class ConversionService {
       }, origin)
       if (options.effect) tx.set(options.effect.ref, { ...options.effect.data, clientId: clientRef.id, outcome: 'converted' })
       return { leadId, clientId: clientRef.id, alreadyConverted: false, linkedExisting: Boolean(existing) }
-    })
+    }))
   }
 
   async requestConversion(actor: Actor, leadId: string, dto: ConversionRequestDto, options: ConversionOptions = {}) {
     actor.require('lead.convert.request')
     const activityActor = options.activityActor ?? actor.activityActor()
     const origin = options.origin ?? actor.origin()
-    return this.store.db.runTransaction(async (tx) => {
+    // Safe to repeat: an existing request or Client link is returned as is.
+    return retryOnContention(() => this.store.db.runTransaction(async (tx) => {
       const ctx: DomainContext = { store: this.store, settings: await this.settings.getInTx(tx, actor.workspaceId), now: this.clock.now() }
       if (options.effect) {
         const done = await tx.get(options.effect.ref)
@@ -254,7 +257,7 @@ export class ConversionService {
         lastActivityAt: ts(ctx.now),
       }, origin)
       return finish('requested')
-    })
+    }))
   }
 
   async decide(actor: Actor, leadId: string, dto: ConversionDecisionDto) {

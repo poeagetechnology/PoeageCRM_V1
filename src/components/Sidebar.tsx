@@ -3,13 +3,14 @@ import {
   LayoutDashboard, Users, Briefcase, CheckSquare, UserCog, CreditCard,
   LogOut, Bell, Zap, BarChart2, User, Clock, History, MessageSquare,
   Calendar, FileText, Award, Newspaper, ClipboardList,
-  Repeat,
+  Repeat, Target, Gauge, Columns, Copy, LineChart, Workflow, SlidersHorizontal, FlaskConical,
 } from 'lucide-react'
 import { useAuthStore } from '@/hooks/useAuthStore'
 import { authService } from '@/services/authService'
 import { Avatar } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
+import { useApi, useMe } from '@/features/leads/shared'
 
 interface NavItem {
   to: string
@@ -62,6 +63,22 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
+// Shown when the permission is held. If the lead service is unreachable, roles that
+// normally work leads still see the entries and get a clear error on the page.
+const LEAD_ITEMS: (NavItem & { permission: string })[] = [
+  { to: '/leads/dashboard',  icon: <Gauge size={17} />,             label: 'Lead Dashboard', permission: 'lead.read' },
+  { to: '/leads',            icon: <Target size={17} />,            label: 'Leads',          permission: 'lead.read' },
+  { to: '/leads/pipeline',   icon: <Columns size={17} />,           label: 'Pipeline',       permission: 'lead.read' },
+  { to: '/leads/duplicates', icon: <Copy size={17} />,              label: 'Duplicates',     permission: 'lead.duplicate.review' },
+  { to: '/leads/reports',    icon: <LineChart size={17} />,         label: 'Lead Reports',   permission: 'reports.read' },
+  { to: '/automations',      icon: <Workflow size={17} />,          label: 'Automations',    permission: 'automation.read' },
+  { to: '/leads/settings',   icon: <SlidersHorizontal size={17} />, label: 'Lead Settings',  permission: 'settings.edit' },
+  { to: '/leads/advanced',   icon: <FlaskConical size={17} />,      label: 'Advanced',       permission: 'research.review' },
+]
+const LEAD_ROLES = ['admin', 'project_manager', 'team_lead', 'sales_user']
+// Matches the Firestore rules: sales users cannot read these modules.
+const HIDDEN_FOR_SALES = ['/billing', '/subscriptions', '/employees', '/attendance-payroll', '/certifications']
+
 const SYSTEM_ITEMS: NavItem[] = [
   { to: '/profile', icon: <User size={17} />, label: 'Profile & Settings' },
 ]
@@ -70,6 +87,12 @@ export function Sidebar() {
   const { user, logout } = useAuthStore()
   const navigate = useNavigate()
   const [signingOut, setSigningOut] = useState(false)
+  const me = useMe()
+  const inbox = useApi<any>(['notifications', 'badge'], '/notifications', { pageSize: 1 })
+  const unread: number = inbox.data?.unread ?? 0
+  const leadItems = me.data
+    ? LEAD_ITEMS.filter(item => me.can(item.permission))
+    : me.error?.status === 403 || !LEAD_ROLES.includes(user?.role ?? '') ? [] : LEAD_ITEMS.slice(0, 3)
 
   const handleSignOut = async () => {
     setSigningOut(true)
@@ -95,6 +118,18 @@ export function Sidebar() {
 
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 flex flex-col gap-0.5 overflow-y-auto">
+        {leadItems.length > 0 && (
+          <div className="mb-4">
+            <div className="text-theme-faint text-[10px] font-medium uppercase tracking-widest px-3 mb-1.5">Sales</div>
+            {leadItems.map(item => (
+              <NavLink key={item.to} to={item.to} end={item.to === '/leads'}
+                className={({ isActive }) => cn('sidebar-link', isActive && 'active')}>
+                {item.icon}
+                <span className="flex-1">{item.label}</span>
+              </NavLink>
+            ))}
+          </div>
+        )}
         {NAV_GROUPS.map(group => (
           <div key={group.label} className="mb-4">
             <div className="text-theme-faint text-[10px] font-medium uppercase tracking-widest px-3 mb-1.5">
@@ -102,6 +137,7 @@ export function Sidebar() {
             </div>
             {group.items
               .filter(item => item.to !== '/payroll' || ['admin', 'finance', 'hr'].includes(user?.role || ''))
+              .filter(item => user?.role !== 'sales_user' || !HIDDEN_FOR_SALES.includes(item.to))
               .map(item => (
               <NavLink
                 key={item.to}
@@ -123,11 +159,13 @@ export function Sidebar() {
         <div className="text-theme-faint text-[10px] font-medium uppercase tracking-widest px-3 mb-1.5 mt-2">
           System
         </div>
-        <button className="sidebar-link">
+        <NavLink to="/notifications" className={({ isActive }) => cn('sidebar-link', isActive && 'active')}>
           <Bell size={17} />
           Notifications
-          <span className="ml-auto bg-brand-500 text-white text-[10px] rounded-full px-1.5 py-0.5 leading-none font-semibold">3</span>
-        </button>
+          {unread > 0 && (
+            <span className="ml-auto bg-brand-500 text-white text-[10px] rounded-full px-1.5 py-0.5 leading-none font-semibold">{unread > 99 ? '99+' : unread}</span>
+          )}
+        </NavLink>
         {SYSTEM_ITEMS.map(item => (
           <NavLink
             key={item.to}

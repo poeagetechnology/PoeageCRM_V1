@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckSquare, Plus, Pencil, Trash2, Filter } from 'lucide-react'
+import { CheckSquare, Plus, Pencil, Trash2 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import {
   Button, Badge, SearchInput, Modal, Input, Select, Textarea,

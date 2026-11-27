@@ -6,9 +6,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export function formatDate(date: string | Date | undefined) {
+export function formatDate(date: string | Date | { toDate: () => Date } | undefined) {
   if (!date) return '—'
-  try { return format(new Date(date), 'MMM dd, yyyy') } catch { return '—' }
+  // Records written with serverTimestamp() come back as Firestore Timestamps.
+  const value = typeof date === 'object' && 'toDate' in date ? date.toDate() : date
+  try { return format(new Date(value), 'MMM dd, yyyy') } catch { return '—' }
 }
 
 export function formatDateShort(date: string | Date | undefined) {

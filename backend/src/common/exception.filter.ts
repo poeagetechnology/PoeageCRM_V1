@@ -1,6 +1,7 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from '@nestjs/common'
 import { ThrottlerException } from '@nestjs/throttler'
 import type { Request, Response } from 'express'
+import { isContention } from './contention'
 import { ApiError, ErrorCode } from './errors'
 import { describeError, log } from './logger'
 
@@ -31,6 +32,11 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof ApiError) {
       ;({ status, code, message, details } = exception)
+    } else if (isContention(exception)) {
+      status = 409
+      code = 'CONFLICT'
+      message = 'This record was busy with another change. Please try again.'
+      log('warn', 'transaction_contention', { requestId: req.requestId, route: req.route?.path, error: describeError(exception) })
     } else if (exception instanceof ThrottlerException) {
       status = 429
       code = 'RATE_LIMITED'
