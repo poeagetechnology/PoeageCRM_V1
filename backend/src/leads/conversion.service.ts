@@ -5,6 +5,7 @@ import { Clock } from '../common/clock'
 import { retryOnContention } from '../common/contention'
 import { ApiError, forbidden, invalid, notFound } from '../common/errors'
 import { stableId } from '../common/hash'
+import { provided } from '../common/partial'
 import { serialize, ts } from '../common/serialize'
 import { safeId, Store } from '../data/store'
 import { emitEvent } from '../jobs/enqueue'
@@ -265,9 +266,12 @@ export class ConversionService {
     if (dto.decision === 'approve') {
       const lead = await this.leads.load(actor, leadId)
       const request = lead.conversionRequest
+      // The approver's values override the request one by one. A null Client link
+      // means "create a new Client instead".
+      const existingClientId = dto.existingClientId === undefined ? request?.existingClientId : dto.existingClientId
       return this.convert(actor, leadId, {
-        existingClientId: dto.existingClientId ?? request?.existingClientId ?? undefined,
-        client: { ...((request?.client as ClientDetailsDto | null) ?? {}), ...(dto.client ?? {}) },
+        existingClientId: existingClientId ?? undefined,
+        client: { ...((request?.client as ClientDetailsDto | null) ?? {}), ...provided(dto.client) },
       }, { requireRequest: !lead.convertedClientId })
     }
     if (!dto.reason?.trim()) throw invalid('Give a reason for rejecting the request.', { reason: 'Required.' })

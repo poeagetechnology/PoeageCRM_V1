@@ -1,6 +1,9 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Min } from 'class-validator'
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, Min, ValidateIf } from 'class-validator'
 import { PageQueryDto } from '../leads/lead.dto'
 import { EVENT_TYPES } from '../jobs/job.types'
+
+/** For values that may be omitted from an update but never cleared: null is validated and rejected. */
+const sent = (_: object, value: unknown) => value !== undefined
 
 export class CreateRuleDto {
   @IsString() @IsNotEmpty() @MaxLength(100)
@@ -31,28 +34,28 @@ export class UpdateRuleDto {
   @IsOptional() @IsInt() @Min(1)
   version?: number
 
-  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(100)
+  @ValidateIf(sent) @IsString() @IsNotEmpty() @MaxLength(100)
   name?: string
 
   @IsOptional() @IsString() @MaxLength(500)
   description?: string
 
-  @IsOptional() @IsIn(EVENT_TYPES)
+  @ValidateIf(sent) @IsIn(EVENT_TYPES)
   trigger?: string
 
-  @IsOptional() @IsArray() @ArrayMaxSize(10)
+  @ValidateIf(sent) @IsArray() @ArrayMaxSize(10)
   conditions?: object[]
 
-  @IsOptional() @IsArray() @ArrayMaxSize(10)
+  @ValidateIf(sent) @IsArray() @ArrayMaxSize(10)
   actions?: object[]
 
   @IsOptional() @IsObject()
   limits?: { maxRunsPerLead?: number | null; cooldownMinutes?: number | null }
 
-  @IsOptional() @IsBoolean()
+  @ValidateIf(sent) @IsBoolean()
   enabled?: boolean
 
-  @IsOptional() @IsBoolean()
+  @ValidateIf(sent) @IsBoolean()
   paused?: boolean
 }
 

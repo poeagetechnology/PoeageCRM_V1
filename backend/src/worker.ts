@@ -27,7 +27,7 @@ async function main() {
   }
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => runner.stop())
-  log('info', 'worker_started', { id: runner.id })
+  log('info', 'worker_started', { id: runner.id, projectId: config.projectId, emulators: config.usingEmulators })
   await runner.run(() => maintenance.schedulePeriodicWork())
   await context.close()
   log('info', 'worker_stopped', { id: runner.id })

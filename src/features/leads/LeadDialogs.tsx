@@ -41,7 +41,8 @@ export function StageDialog({ lead, reopen, onClose }: { lead: any; reopen: bool
     }
     if (status === 'proposal') body.proposal = { summary: v.proposalSummary, ...(v.decisionDate ? { decisionDate: toIso(v.decisionDate) } : {}) }
     if (status === 'negotiation') {
-      body.negotiation = { objections: v.objections, commitment: v.commitment || undefined, ...(v.decisionDate ? { decisionDate: toIso(v.decisionDate) } : {}) }
+      // The commitment is shown prefilled, so emptying it clears it. The date field starts empty: leaving it keeps the saved date.
+      body.negotiation = { objections: v.objections, commitment: v.commitment, ...(v.decisionDate ? { decisionDate: toIso(v.decisionDate) } : {}) }
     }
     if (status === 'lost') { body.lossReason = v.lossReason; body.lossNote = v.lossNote || undefined }
     if (v.followTitle.trim() && status !== 'lost' && status !== 'won') {
@@ -118,21 +119,30 @@ export function ConvertDialog({ lead, request, onClose }: { lead: any; request: 
   const [existing, setExisting] = useState<string>(lead.conversionRequest?.existingClientId ?? '')
   const [client, setClient] = useState<Record<string, string>>({
     name: proposed.name ?? lead.name ?? '', company: proposed.company ?? lead.company ?? '', email: proposed.email ?? lead.email ?? '',
-    phone: proposed.phone ?? lead.phone ?? '', industry: proposed.industry ?? lead.industry ?? '', address: '', assignedPM: '', confirmedTotalValue: '',
+    phone: proposed.phone ?? lead.phone ?? '', industry: proposed.industry ?? lead.industry ?? '', address: proposed.address ?? '',
+    assignedPM: proposed.assignedPM ?? '', confirmedTotalValue: String(proposed.confirmedTotalValue ?? ''),
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [key] = useState(newIdempotencyKey)
+  // Confirming a pending request approves it, so the server keeps proposed values that are not overridden.
+  const approving = !request && lead.conversionState === 'requested'
 
   const save = useAction(async () => {
     setErrors({})
     const details: Record<string, unknown> = Object.fromEntries(Object.entries(client).filter(([k, value]) => value && k !== 'confirmedTotalValue'))
     if (client.confirmedTotalValue) details.confirmedTotalValue = Number(client.confirmedTotalValue)
-    const body = {
-      ...(existing ? { existingClientId: existing } : { client: details }),
-      ...(lead.status !== 'won' ? { markWon: true } : {}),
+    if (approving) {
+      // An optional value the approver emptied is cleared explicitly.
+      for (const k of ['address', 'assignedPM', 'confirmedTotalValue']) {
+        if (!client[k] && proposed[k] != null) details[k] = null
+      }
     }
+    const body = approving
+      ? { decision: 'approve', ...(existing ? { existingClientId: existing } : { existingClientId: null, client: details }) }
+      : { ...(existing ? { existingClientId: existing } : { client: details }), ...(lead.status !== 'won' ? { markWon: true } : {}) }
+    const action = request ? '/request' : approving ? '/decision' : ''
     try {
-      return await api.post(`/leads/${lead.id}/convert${request ? '/request' : ''}`, body, { idempotencyKey: `${key}-${JSON.stringify(body).length}` })
+      return await api.post(`/leads/${lead.id}/convert${action}`, body, { idempotencyKey: `${key}-${JSON.stringify(body).length}` })
     } catch (error) {
       if (error instanceof ApiError) setErrors(error.fields)
       throw error

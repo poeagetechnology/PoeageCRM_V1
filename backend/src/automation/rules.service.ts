@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { AuditService } from '../audit/audit.service'
 import { Clock } from '../common/clock'
 import { ApiError, invalid, notFound } from '../common/errors'
+import { provided } from '../common/partial'
 import { DEFAULT_PAGE_SIZE, pageQueries } from '../common/pagination'
 import { serialize, ts } from '../common/serialize'
 import { Store } from '../data/store'
@@ -96,11 +97,13 @@ export class RulesService {
     if (dto.version !== undefined && dto.version !== current.version) {
       throw new ApiError('REVISION_CONFLICT', 'This rule was edited by someone else. Reload it.', { currentVersion: current.version })
     }
-    const { version: _version, ...changes } = dto
+    const { version: _version, ...rest } = dto
+    const changes = provided(rest) as Partial<AutomationRule>
+    if (changes.description === null) changes.description = ''
     const next: AutomationRule = {
       ...current,
-      ...(changes as Partial<AutomationRule>),
-      limits: changes.limits ? { ...NO_LIMITS, ...changes.limits } : current.limits,
+      ...changes,
+      limits: changes.limits ? { ...current.limits, ...changes.limits } : current.limits,
       updatedBy: actor.uid,
       updatedAt: ts(this.clock.now()),
     }

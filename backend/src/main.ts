@@ -6,7 +6,7 @@ async function main() {
   const config = loadConfig()
   const app = await createApp(config)
   await app.listen(config.port)
-  log('info', 'api_listening', { port: config.port, emulators: config.usingEmulators })
+  log('info', 'api_listening', { port: config.port, projectId: config.projectId, emulators: config.usingEmulators })
 }
 
 main().catch((error) => {

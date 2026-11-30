@@ -7,6 +7,7 @@ import { ApiError, forbidden, invalid, notFound } from '../common/errors'
 import { sha256, stableId } from '../common/hash'
 import { normalizeEmail, normalizePhone, normalizeText, SEARCH_PREFIX_MAX } from '../common/normalize'
 import { DEFAULT_PAGE_SIZE, Page, pageQueries, SortSpec } from '../common/pagination'
+import { provided } from '../common/partial'
 import { parseDate, serialize, ts } from '../common/serialize'
 import { Store } from '../data/store'
 import { emitEvent, enqueueJob } from '../jobs/enqueue'
@@ -416,6 +417,10 @@ export class LeadsService {
 
   async update(actor: Actor, leadId: string, dto: UpdateLeadDto) {
     const { revision, qualification, ...fields } = dto
+    // Omitted leaves a value alone; these cannot be cleared with null.
+    for (const key of ['name', 'company', 'priority', 'intentSignals', 'isTest'] as const) {
+      if ((fields[key] as unknown) === null) throw invalid(`${key} cannot be cleared.`, { [key]: 'A value is required.' })
+    }
     const settings = await this.settings.get(actor.workspaceId)
     const updated = await this.store.db.runTransaction(async (tx) => {
       const ctx = await this.context(actor.workspaceId)
@@ -427,12 +432,11 @@ export class LeadsService {
       const changes: Partial<Lead> = {}
       for (const [key, value] of Object.entries(fields)) {
         if (value === undefined) continue
-        if ((key === 'name' || key === 'company') && !value) continue
         if (JSON.stringify((lead as any)[key]) !== JSON.stringify(value)) (changes as any)[key] = value
       }
       if (typeof changes.email === 'string') changes.email = changes.email.toLowerCase()
       if (qualification) {
-        const merged = { ...lead.qualification, ...qualification }
+        const merged = { ...lead.qualification, ...provided(qualification) }
         if (JSON.stringify(merged) !== JSON.stringify(lead.qualification)) changes.qualification = merged
       }
       const changedFields = Object.keys(changes)
@@ -578,12 +582,19 @@ export class LeadsService {
     options: { reason?: string; skipped: boolean; type: 'stage_changed' | 'reopened' },
   ): Promise<LeadRecord> {
     const pending = await readPendingFollowUps(tx, this.store, lead.workspaceId, lead.id)
-    const qualification = { ...lead.qualification, ...(evidence.qualification ?? {}) }
+    const qualification = { ...lead.qualification, ...provided(evidence.qualification) }
+    // Omitted keeps the recorded value; null or empty clears it.
+    const kept = (value: string | undefined, previous: string | null | undefined) =>
+      value === undefined ? previous ?? null : value || null
     const proposal = evidence.proposal
-      ? { summary: evidence.proposal.summary, decisionDate: evidence.proposal.decisionDate ?? null }
+      ? { summary: evidence.proposal.summary, decisionDate: kept(evidence.proposal.decisionDate, lead.proposal?.decisionDate) }
       : lead.proposal
     const negotiation = evidence.negotiation
-      ? { objections: evidence.negotiation.objections, decisionDate: evidence.negotiation.decisionDate ?? null, commitment: evidence.negotiation.commitment ?? null }
+      ? {
+        objections: evidence.negotiation.objections,
+        decisionDate: kept(evidence.negotiation.decisionDate, lead.negotiation?.decisionDate),
+        commitment: kept(evidence.negotiation.commitment, lead.negotiation?.commitment),
+      }
       : lead.negotiation
     const followUpInput = evidence.followUp ? this.newFollowUpInput(actor, lead, evidence.followUp) : null
 

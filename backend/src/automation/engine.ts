@@ -148,7 +148,8 @@ export class AutomationEngine {
   private async executeAction(runId: string, run: AutomationRun, index: number): Promise<ActionOutcome> {
     const action: RuleAction = run.rule.actions[index]
     const { workspaceId, leadId } = run
-    const effectId = stableId(workspaceId, run.ruleId, run.ruleVersion, run.eventId, index)
+    const effectIdFor = (actionIndex: number) => stableId(workspaceId, run.ruleId, run.ruleVersion, run.eventId, actionIndex)
+    const effectId = effectIdFor(index)
     const effectRef = this.store.doc(workspaceId, 'leadAutomationEffects', effectId)
     const origin = this.childOrigin(run, runId)
     const automation: ActivityActor = { type: 'automation', id: runId, name: `Automation: ${run.ruleName}` }
@@ -168,8 +169,11 @@ export class AutomationEngine {
       const snap = await tx.get(this.store.doc<Lead>(workspaceId, 'leads', leadId))
       const data = snap.data()
 
-      const finish = (outcome: ActionOutcome) => {
-        tx.set(effectRef, { workspaceId, runId, ruleId: run.ruleId, leadId, actionIndex: index, ...outcome, at: ts(ctx.now) })
+      /** `wrote` records lead fields this action changed, for the run's later condition checks. */
+      const finish = (outcome: ActionOutcome, wrote?: Partial<Lead>) => {
+        tx.set(effectRef, {
+          workspaceId, runId, ruleId: run.ruleId, leadId, actionIndex: index, ...outcome, ...(wrote ? { wrote } : {}), at: ts(ctx.now),
+        })
         return outcome
       }
       const skip = (detail: string) => finish({ status: 'skipped', detail })
@@ -177,9 +181,18 @@ export class AutomationEngine {
       if (!data || data.mergedIntoId) return skip('lead_unavailable')
       const lead: LeadRecord = { id: snap.id, ...data }
       if (lead.archived) return skip('lead_archived')
-      if (!evaluateConditions(run.rule.conditions, lead as unknown as Record<string, unknown>).every((r) => r.matched)) {
-        return skip('conditions_no_longer_met')
+      // A condition that fails only because of this run's own change still holds.
+      // The same field changed again by anyone else is checked as usual.
+      const own: Record<string, unknown> = {}
+      for (const [other, step] of run.rule.actions.entries()) {
+        if (other === index || !['assign_owner', 'set_priority'].includes(step.type)) continue
+        const effect = await tx.get(this.store.doc(workspaceId, 'leadAutomationEffects', effectIdFor(other)))
+        Object.assign(own, effect.get('wrote'))
       }
+      const current = lead as unknown as Record<string, unknown>
+      const unmet = evaluateConditions(run.rule.conditions, current)
+        .filter(({ condition: { field }, matched }) => !matched && !(field in own && current[field] === own[field]))
+      if (unmet.length) return skip('conditions_no_longer_met')
       const stale = await this.staleReason(tx, run, lead)
       if (stale) return skip(stale)
 
@@ -191,7 +204,7 @@ export class AutomationEngine {
           const pending = await readPendingFollowUps(tx, this.store, workspaceId, leadId)
           decision.commit()
           writeAssignment(tx, ctx, lead, decision.ownerId, pending, automation, origin, { reason: decision.reason })
-          return finish({ status: 'success', detail: decision.reason })
+          return finish({ status: 'success', detail: decision.reason }, { assignedTo: decision.ownerId })
         }
         case 'create_follow_up': {
           if (lead.status === 'lost' || lead.convertedClientId) return skip('lead_closed')
@@ -211,7 +224,7 @@ export class AutomationEngine {
           if (lead.priority === action.params!.priority) return skip('priority_unchanged')
           writeActivity(tx, ctx, workspaceId, leadId, automation, 'automation', `Priority set to ${action.params!.priority}`)
           writeLeadUpdate(tx, ctx, lead, { priority: action.params!.priority! }, origin)
-          return finish({ status: 'success', detail: action.params!.priority! })
+          return finish({ status: 'success', detail: action.params!.priority! }, { priority: action.params!.priority! })
         }
         case 'notify': {
           for (const userId of targets) {

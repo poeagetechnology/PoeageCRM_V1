@@ -346,12 +346,15 @@ export class TouchDto {
   occurredAt?: string
 }
 
+/** For values that may be omitted but never cleared: null is validated and rejected. */
+const sent = (_: object, value: unknown) => value !== undefined
+
 export class ClientDetailsDto {
-  @IsOptional() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(150) name?: string
-  @IsOptional() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(150) company?: string
-  @IsOptional() @Transform(trim) @IsEmail() @MaxLength(254) email?: string
-  @IsOptional() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(30) phone?: string
-  @IsOptional() @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(100) industry?: string
+  @ValidateIf(sent) @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(150) name?: string
+  @ValidateIf(sent) @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(150) company?: string
+  @ValidateIf(sent) @Transform(trim) @IsEmail() @MaxLength(254) email?: string
+  @ValidateIf(sent) @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(30) phone?: string
+  @ValidateIf(sent) @Transform(trim) @IsString() @IsNotEmpty() @MaxLength(100) industry?: string
   @IsOptional() @IsString() @MaxLength(300) address?: string
   /** Delivery owner for the Client; validated separately from sales ownership. */
   @IsOptional() @IsString() @MaxLength(128) assignedPM?: string
