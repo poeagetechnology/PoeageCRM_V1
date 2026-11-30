@@ -1,11 +1,11 @@
-// Runs compiled node:test files for one suite ("unit" or "integration").
+// Runs compiled node:test files for one suite ("unit", "integration" or "e2e").
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 
 const suite = process.argv[2]
-if (!['unit', 'integration'].includes(suite)) {
-  console.error('Usage: node scripts/run-tests.js <unit|integration>')
+if (!['unit', 'integration', 'e2e'].includes(suite)) {
+  console.error('Usage: node scripts/run-tests.js <unit|integration|e2e>')
   process.exit(1)
 }
 
@@ -20,8 +20,8 @@ if (!files.length) {
   process.exit(1)
 }
 
-// Integration suites share one emulator, so run files one at a time.
+// Integration and browser suites share one emulator, so run files one at a time.
 const args = ['--test', '--test-reporter=spec']
-if (suite === 'integration') args.push('--test-concurrency=1', '--test-force-exit')
+if (suite !== 'unit') args.push('--test-concurrency=1', '--test-force-exit')
 const run = spawnSync(process.execPath, [...args, ...files], { stdio: 'inherit', env: process.env })
 process.exit(run.status ?? 1)
