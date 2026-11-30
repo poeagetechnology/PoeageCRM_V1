@@ -16,9 +16,11 @@ export function SignInPage() {
   const { setUser } = useAuthStore()
   const [showPw, setShowPw] = useState(false)
   const [error, setError] = useState('')
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<FormData>({
+  const { register, handleSubmit, getValues, formState: { errors, isSubmitting } } = useForm<FormData>({
     defaultValues: { email: searchParams.get('email') || '' },
   })
+  const [resetLoading, setResetLoading] = useState(false)
+  const [resetSent, setResetSent] = useState(false)
 
   useEffect(() => {
     if (inviteWorkspaceId && inviteId) {
@@ -28,8 +30,9 @@ export function SignInPage() {
 
   const onSubmit = async (data: FormData) => {
     setError('')
+    setResetSent(false)
     try {
-      const user = await authService.signIn(data.email, data.password)
+      const user = await authService.signIn(data.email.trim().toLowerCase(), data.password)
       if (!user) {
         navigate('/setup-workspace')
         return
@@ -37,9 +40,34 @@ export function SignInPage() {
       setUser(user)
       navigate('/dashboard')
     } catch (e: any) {
-      setError(e.code === 'auth/invalid-credential'
-        ? 'Invalid email or password.'
-        : e instanceof Error ? e.message : 'Sign in failed. Please try again.')
+      const code = e?.code
+      setError(
+        code === 'auth/invalid-credential' || code === 'auth/user-not-found' || code === 'auth/wrong-password'
+          ? 'Invalid email or password.'
+          : code === 'auth/too-many-requests'
+            ? 'Too many sign-in attempts. Try again later.'
+            : e instanceof Error ? e.message : 'Sign in failed. Please try again.',
+      )
+    }
+  }
+
+  const handlePasswordReset = async () => {
+    const email = getValues('email').trim()
+    if (!email) {
+      setError('Enter your email address before resetting the password.')
+      return
+    }
+    setError('')
+    setResetLoading(true)
+    try {
+      await authService.sendPasswordReset(email)
+      setResetSent(true)
+    } catch (e: any) {
+      setError(e?.code === 'auth/user-not-found'
+        ? 'No account was found for this email.'
+        : e instanceof Error ? e.message : 'Could not send the reset email.')
+    } finally {
+      setResetLoading(false)
     }
   }
 
@@ -66,6 +94,11 @@ export function SignInPage() {
               {error}
             </div>
           )}
+          {resetSent && (
+            <div className="mb-4 p-3 bg-success/10 border border-success/20 rounded-lg text-sm text-success">
+              Password reset email sent. Check your inbox.
+            </div>
+          )}
 
           <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
             <Input
@@ -77,7 +110,17 @@ export function SignInPage() {
               {...register('email', { required: 'Email is required' })}
             />
             <div className="flex flex-col gap-1">
-              <label className="label">Password</label>
+              <div className="flex items-center justify-between">
+                <label className="label">Password</label>
+                <button
+                  type="button"
+                  onClick={handlePasswordReset}
+                  disabled={resetLoading}
+                  className="text-xs text-brand-400 hover:text-brand-300 disabled:opacity-50"
+                >
+                  {resetLoading ? 'Sending...' : 'Forgot password?'}
+                </button>
+              </div>
               <div className="relative">
                 <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30" />
                 <input

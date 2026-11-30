@@ -66,6 +66,10 @@ export function SignUpPage() {
       setError(
         e.code === "auth/email-already-in-use"
           ? "Email already in use."
+          : e.code === "auth/weak-password"
+            ? "Password is too weak. Use at least 6 characters."
+            : e.code === "auth/invalid-email"
+              ? "Enter a valid email address."
           : e instanceof Error ? e.message : "Sign up failed. Please try again.",
       );
     }

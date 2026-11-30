@@ -64,6 +64,9 @@ export const workspaceService = {
       batch.set(memberRef, {
         userId: uid,
         role: "admin",
+        displayName: user.displayName,
+        email: user.email,
+        department: user.department,
         joinedAt: serverTimestamp(),
       });
     }

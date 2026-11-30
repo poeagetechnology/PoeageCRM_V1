@@ -30,49 +30,7 @@ interface DeductionConfig {
   absenceDeductionPerDay: number
 }
 
-// ─── Mock Employees ───────────────────────────────────────
-const EMPLOYEES: Employee[] = [
-  { id: 'e1', name: 'Arjun Mehta',   role: 'Lead Developer',        department: 'Engineering', monthlySalary: 85000, phone: '+91 98765 43210' },
-  { id: 'e2', name: 'Priya Sharma',  role: 'UI/UX Designer',        department: 'Design',      monthlySalary: 72000, phone: '+91 91234 56789' },
-  { id: 'e3', name: 'Kiran Nair',    role: 'Backend Engineer',      department: 'Engineering', monthlySalary: 78000, phone: '+91 88776 65544' },
-  { id: 'e4', name: 'Rajesh Rao',    role: 'QA Engineer',           department: 'Engineering', monthlySalary: 60000, phone: '+91 77665 54433' },
-  { id: 'e5', name: 'Meena Das',     role: 'Project Coordinator',   department: 'Operations',  monthlySalary: 55000, phone: '+91 66554 43322' },
-]
-
-// ─── Generate Mock Attendance ─────────────────────────────
-function generateMockAttendance(): PunchRecord[] {
-  const records: PunchRecord[] = []
-  const today = new Date()
-  const month = today.getMonth()
-  const year = today.getFullYear()
-  const daysInMonth = new Date(year, month + 1, 0).getDate()
-
-  EMPLOYEES.forEach(emp => {
-    for (let d = 1; d <= Math.min(daysInMonth, today.getDate()); d++) {
-      const date = new Date(year, month, d)
-      if (date.getDay() === 0 || date.getDay() === 6) continue // skip weekends
-      const rand = Math.random()
-      if (rand < 0.08) {
-        records.push({ employeeId: emp.id, date: `${year}-${String(month + 1).padStart(2,'0')}-${String(d).padStart(2,'0')}`, status: 'absent', hoursWorked: 0 })
-      } else if (rand < 0.2) {
-        const lateHr = 10 + Math.floor(Math.random() * 2)
-        const lateMin = Math.floor(Math.random() * 59)
-        records.push({
-          employeeId: emp.id,
-          date: `${year}-${String(month + 1).padStart(2,'0')}-${String(d).padStart(2,'0')}`,
-          punchIn: `${String(lateHr).padStart(2,'0')}:${String(lateMin).padStart(2,'0')}`,
-          punchOut: '18:30',
-          status: 'late', hoursWorked: 18.5 - lateHr - lateMin / 60,
-        })
-      } else if (rand < 0.25) {
-        records.push({ employeeId: emp.id, date: `${year}-${String(month + 1).padStart(2,'0')}-${String(d).padStart(2,'0')}`, punchIn: '09:00', punchOut: '13:00', status: 'half-day', hoursWorked: 4 })
-      } else {
-        records.push({ employeeId: emp.id, date: `${year}-${String(month + 1).padStart(2,'0')}-${String(d).padStart(2,'0')}`, punchIn: '09:00', punchOut: '18:30', status: 'present', hoursWorked: 9.5 })
-      }
-    }
-  })
-  return records
-}
+const EMPLOYEES: Employee[] = []
 
 const LATE_THRESHOLD = '09:30'
 
@@ -207,7 +165,7 @@ function SalarySlip({ emp, records, bonus, config, month, year }: {
 // ─── Main Page ────────────────────────────────────────────
 export function AttendancePayrollPage() {
   const [view, setView] = useState<'attendance' | 'payroll'>('attendance')
-  const [records, setRecords] = useState<PunchRecord[]>(generateMockAttendance)
+  const [records, setRecords] = useState<PunchRecord[]>([])
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const [punchingEmp, setPunchingEmp] = useState<string | null>(null)
   const [config, setConfig] = useState<DeductionConfig>({ lateDeductionPerInstance: 500, absenceDeductionPerDay: 1500 })

@@ -5,6 +5,7 @@ import {
   sendEmailVerification,
   updateProfile,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   type User as FirebaseUser,
   type UserCredential,
 } from "firebase/auth";
@@ -23,12 +24,16 @@ const PENDING_INVITE_KEY = "poeagecrm-pending-invite";
 const ACCOUNT_SETUP_KEY = "poeagecrm-account-setup";
 
 export const authService = {
+  async sendPasswordReset(email: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    await sendPasswordResetEmail(auth, normalizedEmail);
+  },
   rememberInvitation(invitation: SignUpInvite) {
     localStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(invitation));
   },
 
   async signIn(email: string, password: string) {
-    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const cred = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
     try {
       return await this.getProfile(cred.user.uid);
     } catch (e) {
@@ -183,6 +188,9 @@ export const authService = {
         transaction.set(memberRef, {
           userId: uid,
           role: newUser.role,
+          displayName: newUser.displayName,
+          email: newUser.email,
+          department: newUser.department,
           inviteId: invitation.inviteId,
           joinedAt: serverTimestamp(),
         });

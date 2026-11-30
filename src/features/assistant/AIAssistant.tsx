@@ -94,30 +94,13 @@ function MessageContent({ text }: { text: string }) {
   )
 }
 
-// ─── Simulated responses ──────────────────────────────────
-const MOCK_REPLIES: Array<[RegExp, string]> = [
-  [/overdue|invoice/i, `**Overdue Invoices (1)**\n\n• **INV-002** — Suresh Iyer\n  Amount: ₹53,100 (incl. 18% GST)\n  Due: Nov 24, 2025 — overdue by 22 days\n  Project: Campaign Analytics\n\nRecommendation: Send a payment reminder immediately.`],
-  [/due this week|deadline|project.*due/i, `**Upcoming Project Deadlines**\n\n• **E-Commerce Platform** — 3 days remaining\n  Client: Meera Joshi · Progress: 65%\n  Assignee: Kiran Nair\n\n• **Invoice Follow-up** — tomorrow\n  Client: Riya Kapoor\n\nAction: Kiran needs to close 35% of work in 3 days — check if blockers exist.`],
-  [/follow.?up|follow up/i, `**Active Follow-ups**\n\n• Suresh Iyer — Invoice INV-002 payment (22 days overdue)\n• Riya Kapoor — Mobile App beta ETA confirmation\n• New Lead — Proposal response pending\n\nScheduled WhatsApp reminders: 2 pending`],
-  [/employee|team|staff/i, `**Active Employees (5)**\n\n• Arjun Mehta — Lead Developer · Engineering\n• Priya Sharma — UI/UX Designer · Design\n• Kiran Nair — Backend Engineer · Engineering\n• Rajesh Rao — QA Engineer · Engineering\n• Meena Das — Project Coordinator · Operations\n\nAll employees are currently active.`],
-  [/summar|activit|overview/i, `**CRM Activity Summary**\n\n• **Projects:** 3 active, 1 completed this month\n• **Revenue:** ₹2.78L billed, ₹1.18L paid\n• **Overdue:** 1 invoice (₹53,100)\n• **Deadlines:** 2 in the next 7 days\n• **Team:** 5 active, attendance rate 92%\n• **Certifications:** 5 issued this quarter`],
-]
 
-function getMockReply(query: string): string {
-  const match = MOCK_REPLIES.find(([re]) => re.test(query))
-  return match
-    ? match[1]
-    : `I can help with that once the AI service is configured.\n\n_Your query: "${query}"_`
-}
-
-// Shown on every canned reply so sample data is never mistaken for CRM data.
-const DEMO_NOTICE = '_Demo reply with sample data. It is not from your CRM._\n\n'
-const DEMO_CODES = ['PROVIDER_UNAVAILABLE', 'API_UNREACHABLE', 'OFFLINE']
+const UNAVAILABLE_CODES = ['PROVIDER_UNAVAILABLE', 'API_UNREACHABLE', 'OFFLINE']
 
 // ─── Main component ───────────────────────────────────────
 export function AIAssistant() {
   const [open, setOpen] = useState(false)
-  const [demo, setDemo] = useState(false)
+  const [offline, setOffline] = useState(false)
   const [messages, setMessages] = useState<Message[]>([{
     id: '0', role: 'assistant',
     content: "Hi! I'm your CRM assistant.\n\nAsk me about projects, invoices, clients, or employees — or tap a quick command below.",
@@ -162,14 +145,14 @@ export function AIAssistant() {
       // The server holds the provider key and adds only data this user may see.
       const history = [...messages.filter(m => m.id !== '0'), userMsg].slice(-20).map(m => ({ role: m.role, content: m.content.slice(0, 4000) }))
       const { reply } = await api.post<{ reply: string }>('/assistant/chat', { messages: history })
-      setDemo(false)
+      setOffline(false)
       setMessages(p => [...p, { id: crypto.randomUUID(), role: 'assistant', content: reply, timestamp: new Date() }])
     } catch (err) {
-      const unavailable = err instanceof ApiError && DEMO_CODES.includes(err.code)
-      setDemo(unavailable)
+      const unavailable = err instanceof ApiError && UNAVAILABLE_CODES.includes(err.code)
+      setOffline(unavailable)
       setMessages(p => [...p, {
         id: crypto.randomUUID(), role: 'assistant',
-        content: unavailable ? DEMO_NOTICE + getMockReply(q) : `⚠️ ${err instanceof Error ? err.message : 'The assistant could not reply.'}`,
+        content: unavailable ? 'The AI service is not available right now.' : `⚠️ ${err instanceof Error ? err.message : 'The assistant could not reply.'}`,
         timestamp: new Date(),
       }])
     } finally {
@@ -240,7 +223,7 @@ export function AIAssistant() {
             </div>
             <div>
               <div className="text-sm font-semibold text-white leading-none">CRM Assistant</div>
-              <div className="text-[10px] text-white/40 mt-0.5">{demo ? 'Demo mode · AI service unavailable' : 'Claude AI'}</div>
+              <div className="text-[10px] text-white/40 mt-0.5">{offline ? 'AI service unavailable' : 'Claude AI'}</div>
             </div>
           </div>
           <div className="flex items-center gap-1">

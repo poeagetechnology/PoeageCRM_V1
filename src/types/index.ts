@@ -232,6 +232,19 @@ export interface Invoice {
   updatedAt: string;
 }
 
+export interface Certification {
+  id: string;
+  certId: string;
+  internName: string;
+  courseName: string;
+  completionDate: string;
+  grade: string;
+  score: number;
+  instructorName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type BillingInterval = "monthly" | "yearly";
 export type ClientSubscriptionStatus = "active" | "paused" | "cancelled";
 

@@ -328,10 +328,24 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+
+      // ==========================================
+      // 10. WORKSPACE CHAT
+      // ==========================================
+
+      match /chats/{chatId} {
+        allow read, create, update: if isMember(workspaceId);
+        allow delete: if false;
+
+        match /messages/{messageId} {
+          allow read, create: if isMember(workspaceId);
+          allow update, delete: if false;
+        }
+      }
     }
 
     // ==========================================
-    // 10. BUSINESS COLLECTIONS
+    // 11. BUSINESS COLLECTIONS
     // ==========================================
     //
     // Lead automation data (workspaces/{id}/lead*, and the top-level
@@ -369,6 +383,7 @@ service cloud.firestore {
         'payroll',
         'attendance',
         'invoices',
+        'certifications',
         'clientSubscriptions'
       ];
     }

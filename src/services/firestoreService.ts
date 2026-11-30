@@ -71,4 +71,5 @@ export const tasksService = createFirestoreService<import('@/types').Task>('task
 export const employeesService = createFirestoreService<import('@/types').Employee>('employees')
 export const payrollService = createFirestoreService<import('@/types').PayrollRecord>('payroll')
 export const invoicesService = createFirestoreService<import('@/types').Invoice>('invoices')
+export const certificationsService = createFirestoreService<import('@/types').Certification>('certifications')
 export const clientSubscriptionsService = createFirestoreService<import('@/types').ClientSubscription>('clientSubscriptions')
