@@ -25,11 +25,11 @@ const POLICY_SECTIONS: Partial<Record<keyof LeadSettings, PolicyKey>> = {
 
 export type SettingsPatch = Partial<Pick<LeadSettings,
   'stageLabels' | 'stageOrder' | 'scoring' | 'calendar' | 'sla' | 'defaultCountryCode' | 'assignment' | 'access'
-  | 'conversion' | 'notifications' | 'channels' | 'ai' | 'retention' | 'campaignSpend' | 'features'>>
+  | 'conversion' | 'notifications' | 'channels' | 'retention' | 'campaignSpend' | 'features'>>
 
 export const PATCHABLE_SECTIONS: (keyof SettingsPatch)[] = [
   'stageLabels', 'stageOrder', 'scoring', 'calendar', 'sla', 'defaultCountryCode', 'assignment', 'access',
-  'conversion', 'notifications', 'channels', 'ai', 'retention', 'campaignSpend', 'features',
+  'conversion', 'notifications', 'channels', 'retention', 'campaignSpend', 'features',
 ]
 
 const isObject = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
@@ -113,11 +113,7 @@ export function validateSettings(s: LeadSettings) {
   if (s.channels.whatsapp.enabled && !s.channels.whatsapp.approvedTemplates.length) {
     throw invalid('Enabling WhatsApp needs at least one provider-approved template.')
   }
-  if (!isStringArray(s.ai.approvedResearchDomains) || s.ai.approvedResearchDomains.some((d) => !/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(d))) {
-    throw invalid('Research domains must be plain host names such as example.com.')
-  }
-  if (!intBetween(s.ai.dailyRequestLimit, 1, 10_000)) throw invalid('The daily AI request limit must be 1-10000.')
-  for (const key of ['importRowDays', 'researchDays', 'jobDays', 'deliveryDays'] as const) {
+  for (const key of ['importRowDays', 'jobDays', 'deliveryDays'] as const) {
     if (!intBetween(s.retention[key], 1, 3650)) throw invalid(`Retention ${key} must be 1-3650 days.`)
   }
   if (s.campaignSpend.some((c) => !isObject(c) || !c.campaignId || typeof c.amount !== 'number' || !Number.isFinite(c.amount) || c.amount < 0
@@ -151,7 +147,7 @@ export class SettingsService {
 
   /** What any member with lead access needs to render the screens. */
   publicView(settings: LeadSettings) {
-    const { stageLabels, stageOrder, activePipeline, scoring, calendar, sla, conversion, features, policyApprovals, channels, ai, assignment, defaultCountryCode } = settings
+    const { stageLabels, stageOrder, activePipeline, scoring, calendar, sla, conversion, features, policyApprovals, channels, assignment, defaultCountryCode } = settings
     return {
       revision: settings.revision, stageLabels, stageOrder, activePipeline, scoring, calendar, sla, conversion, features,
       policyApprovals, defaultCountryCode,
@@ -160,7 +156,6 @@ export class SettingsService {
         email: { enabled: channels.email.enabled, requireOptIn: channels.email.requireOptIn },
         whatsapp: { enabled: channels.whatsapp.enabled, approvedTemplates: channels.whatsapp.approvedTemplates },
       },
-      ai: { enabled: ai.enabled },
     }
   }
 

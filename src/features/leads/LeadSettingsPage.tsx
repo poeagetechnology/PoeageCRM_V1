@@ -77,7 +77,7 @@ function Settings({ settings }: { settings: any }) {
 
   return (
     <>
-      <Tabs tabs={[['policies', 'Policy sign-off'], ['pipeline', 'Stages, score & SLA'], ['access', 'Access & assignment'], ['sources', 'Sources & intake'], ['channels', 'Channels, AI & retention'], ['features', 'Advanced features']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['policies', 'Policy sign-off'], ['pipeline', 'Stages, score & SLA'], ['access', 'Access & assignment'], ['sources', 'Sources & intake'], ['channels', 'Channels & retention'], ['features', 'Advanced features']]} value={tab} onChange={setTab} />
 
       {tab === 'policies' && (
         <ul className="flex flex-col gap-2">
@@ -210,20 +210,13 @@ function Settings({ settings }: { settings: any }) {
               </>
             }}
           </Section>
-          <Section {...props} title="AI assistance (controlled beta)" section="ai" initial={settings.ai}>
-            {(v: any, set) => <>
-              <Check label="Enable AI features" checked={v.enabled} onChange={(enabled) => set({ ...v, enabled })} />
-              <Field label="Extra approved research domains (comma separated)"><input className="input" defaultValue={v.approvedResearchDomains.join(', ')} onChange={(e) => set({ ...v, approvedResearchDomains: list(e.target.value.toLowerCase()) })} /></Field>
-              <Num label="Daily request limit" value={v.dailyRequestLimit} onChange={(dailyRequestLimit) => set({ ...v, dailyRequestLimit })} />
-            </>}
-          </Section>
           <Section {...props} title="Internal email notices" section="notifications" initial={settings.notifications}>
             {(v: any, set) => <><Check label="Allow assignment emails" checked={v.assignmentEmailEnabled} onChange={(b) => set({ ...v, assignmentEmailEnabled: b })} /><Check label="Allow daily digests" checked={v.emailDigestEnabled} onChange={(b) => set({ ...v, emailDigestEnabled: b })} /></>}
           </Section>
           <Section {...props} title="Retention" section="retention" initial={settings.retention} note="Suppression records, activities and the audit trail are never deleted by retention.">
             {(v: any, set) => <>
               <Check label="Delete expired records (also requires policy sign-off)" checked={v.enabled} onChange={(enabled) => set({ ...v, enabled })} />
-              {['importRowDays', 'researchDays', 'deliveryDays', 'jobDays'].map((k) => <Num key={k} label={words(k.replace(/([A-Z])/g, ' $1'))} value={v[k]} onChange={(n) => set({ ...v, [k]: n })} />)}
+              {['importRowDays', 'deliveryDays', 'jobDays'].map((k) => <Num key={k} label={words(k.replace(/([A-Z])/g, ' $1'))} value={v[k]} onChange={(n) => set({ ...v, [k]: n })} />)}
             </>}
           </Section>
           <Section {...props} title="Campaign spend (only from reliable data)" section="campaignSpend" initial={settings.campaignSpend as any[]}>

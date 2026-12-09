@@ -55,7 +55,6 @@ export class JobHandlers {
       case 'delivery_send': return this.drafts.deliver(ws, p.deliveryId)
       case 'bulk_run': return this.advanced.bulkProcess(ws, p.bulkId)
       case 'sequence_step': return this.sequences.step(ws, p.enrollmentId, p.run, p.step)
-      case 'scheduled_research': return this.advanced.runSchedule(ws, p.scheduleId, p.run)
       case 'digest': return this.inbound.dailyDigest(ws, p.userId)
       case 'rescore': {
         const next = await this.maintenance.rescore(ws, p.afterId ?? null)

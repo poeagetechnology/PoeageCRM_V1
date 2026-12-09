@@ -1,8 +1,5 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button } from '@/components/ui'
-import { api } from '@/lib/api'
-import { Header, QueryState, useAction, useApi, useMe } from './shared'
+import { Header, QueryState, useApi } from './shared'
 
 const Stat = ({ label, value, to }: { label: string; value: number | null; to: string }) => (
   <Link to={to} className="card p-4 block">
@@ -34,9 +31,6 @@ function Bars({ title, rows }: { title: string; rows: { key: string; label: stri
 
 export function LeadDashboardPage() {
   const summary = useApi<any>(['dashboard'], '/lead-dashboard/summary')
-  const me = useMe()
-  const [insights, setInsights] = useState<any>(null)
-  const ask = useAction(() => api.post('/lead-dashboard/ai/insights'), undefined, setInsights)
 
   return (
     <div className="flex flex-col gap-5 animate-in">
@@ -65,16 +59,6 @@ export function LeadDashboardPage() {
                   </p>
                 ))}
                 <p className="text-xs text-theme-faint mt-2">{data.pipelineEstimate.leadsWithoutValue} open lead(s) have no estimate.{data.pipelineEstimate.truncated && ' Partial: too many records.'}</p>
-                {me.can('reports.read') && <Button variant="secondary" size="sm" className="mt-3" loading={ask.isPending} onClick={() => ask.mutate()}>AI pipeline insights</Button>}
-                {insights && (
-                  <ul className="mt-3 flex flex-col gap-2 text-sm text-theme">
-                    <li className="text-xs text-warning">AI suggestions. Check them against the metrics.</li>
-                    {insights.insights.map((i: any, n: number) => (
-                      <li key={n}>{i.observation} <span className="text-theme-soft">{i.question}</span> <span className="text-xs text-theme-faint">[{i.metricKeys.join(', ')}]</span></li>
-                    ))}
-                    {!insights.insights.length && <li>No metric-backed insight was produced.</li>}
-                  </ul>
-                )}
               </section>
             </div>
           </>

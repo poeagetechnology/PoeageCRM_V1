@@ -22,7 +22,7 @@ export interface DomainEvent {
 
 export const JOB_KINDS = [
   'event', 'rule_run', 'rule_action', 'follow_up_due', 'follow_up_overdue', 'sla_check', 'inactivity_check',
-  'merge_batch', 'import_commit', 'delivery_send', 'bulk_run', 'sequence_step', 'scheduled_research',
+  'merge_batch', 'import_commit', 'delivery_send', 'bulk_run', 'sequence_step',
   'rescore', 'digest',
 ] as const
 export type JobKind = (typeof JOB_KINDS)[number]

@@ -4,7 +4,7 @@ import type { Permission, PermissionScope, Role } from '../policy/permissions'
 
 export const FEATURE_FLAGS = [
   'bulkOperations', 'customPipelines', 'advancedAssignment', 'sequences', 'fuzzyMatching',
-  'calibration', 'scheduledResearch', 'recommendations', 'landingPages', 'multiTouchAttribution',
+  'calibration', 'recommendations', 'landingPages', 'multiTouchAttribution',
 ] as const
 export type FeatureFlag = (typeof FEATURE_FLAGS)[number]
 
@@ -78,11 +78,9 @@ export interface LeadSettings {
     email: { enabled: boolean; senderName: string; senderAddress: string; requireOptIn: boolean }
     whatsapp: { enabled: boolean; approvedTemplates: { name: string; body: string }[] }
   }
-  ai: { enabled: boolean; approvedResearchDomains: string[]; dailyRequestLimit: number }
   retention: {
     enabled: boolean
     importRowDays: number
-    researchDays: number
     jobDays: number
     deliveryDays: number
   }

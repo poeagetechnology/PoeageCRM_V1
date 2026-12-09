@@ -1,8 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common'
 import { Transaction } from 'firebase-admin/firestore'
-import { AI_PROVIDER, AiProvider } from '../ai/ai.provider'
-import { object, text, untrusted, UNTRUSTED_RULE } from '../ai/ai-validation'
-import { ResearchService } from '../ai/research.service'
 import { AuditService } from '../audit/audit.service'
 import { Clock } from '../common/clock'
 import { ApiError, invalid, notFound } from '../common/errors'
@@ -35,7 +32,7 @@ export interface Draft {
   templateName: string | null
   version: number
   history: { version: number; subject: string | null; body: string; templateName: string | null; editedBy: string; editedAt: string }[]
-  generatedBy: { type: 'human' } | { type: 'ai'; model: string }
+  generatedBy: { type: 'human' }
   status: 'draft' | 'approved' | 'queued' | 'sent'
   approval: { approvedBy: string; approvedAt: string; version: number; recipient: string; channel: MessageChannel; contentHash: string } | null
   createdBy: string
@@ -87,11 +84,9 @@ export class DraftsService {
     private readonly store: Store,
     private readonly settings: SettingsService,
     private readonly leads: LeadsService,
-    private readonly research: ResearchService,
     private readonly audit: AuditService,
     private readonly tokens: UnsubscribeTokens,
     private readonly clock: Clock,
-    @Inject(AI_PROVIDER) private readonly ai: AiProvider,
     @Inject(CHANNEL_ADAPTERS) private readonly adapters: ChannelAdapters,
   ) {}
 
@@ -149,29 +144,6 @@ export class DraftsService {
       writeActivity(tx, ctx, actor.workspaceId, leadId, actor.activityActor(), 'draft_created', `${dto.channel} draft created`, { draftId: ref.id, generatedBy: generatedBy.type })
     })
     return serialize<any>({ id: ref.id, ...(await ref.get()).data() })
-  }
-
-  async generate(actor: Actor, leadId: string, input: { channel: MessageChannel; service: string; tone: string; templateName?: string }) {
-    const lead = await this.leads.load(actor, leadId)
-    actor.authorize('draft.create', lead)
-    actor.authorize('research.run', lead)
-    const settings = await this.research.assertAvailable(actor.workspaceId)
-    if (input.channel === 'whatsapp') {
-      const template = settings.channels.whatsapp.approvedTemplates.find((t) => t.name === input.templateName)
-      if (!template) throw invalid('Choose an approved WhatsApp template. Free-form WhatsApp drafts are not generated.')
-      return this.create(actor, leadId, { channel: 'whatsapp', body: template.body, templateName: template.name })
-    }
-    const result = await this.ai.structured<{ subject: string; body: string }>({
-      system: `You write a short sales email draft that a person will edit and approve. Make no claims, prices or commitments that were not supplied. ${UNTRUSTED_RULE}`,
-      prompt: [
-        untrusted('lead', JSON.stringify({ name: lead.name, company: lead.company, industry: lead.industry, need: lead.qualification.need ?? null })),
-        untrusted('request', JSON.stringify({ service: input.service, tone: input.tone })),
-      ].join('\n\n'),
-      schema: object({ subject: text, body: text }),
-    })
-    return this.create(actor, leadId,
-      { channel: 'email', subject: String(result.data.subject).slice(0, 200), body: String(result.data.body).slice(0, 8000) },
-      { type: 'ai', model: result.model })
   }
 
   private async readDraft(tx: Transaction, workspaceId: string, draftId: string) {

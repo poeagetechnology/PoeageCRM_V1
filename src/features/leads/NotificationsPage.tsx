@@ -14,7 +14,7 @@ export function NotificationsPage() {
   const savePref = useAction((change: any) => api.patch('/notification-preferences', change), 'Preference saved')
 
   return (
-    <div className="flex flex-col gap-4 animate-in max-w-3xl">
+    <div className="flex flex-col gap-4 animate-in w-full">
       <Header title="Notifications"><Button variant="secondary" onClick={() => readAll.mutate()}>Mark all read</Button></Header>
       {prefs.data && (
         <fieldset className="card p-3 flex flex-wrap gap-4 text-sm text-theme">

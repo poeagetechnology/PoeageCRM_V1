@@ -8,7 +8,7 @@ export const PERMISSIONS = [
   'lead.transition', 'lead.transition.skip', 'lead.activity', 'lead.followup',
   'lead.duplicate.review', 'lead.merge', 'lead.export', 'lead.import', 'lead.bulk',
   'lead.convert', 'lead.convert.request', 'queue.view',
-  'research.run', 'research.review', 'draft.create', 'draft.approve', 'draft.send',
+  'draft.create', 'draft.approve', 'draft.send',
   'sequence.enroll', 'sequence.manage',
   'automation.read', 'automation.edit', 'automation.replay',
   'settings.read', 'settings.edit', 'intake.manage',
@@ -27,7 +27,7 @@ const scoped = (scope: PermissionScope, permissions: Permission[]): RolePolicy =
 
 const SALES_WORK: Permission[] = [
   'lead.read', 'lead.create', 'lead.edit', 'lead.transition', 'lead.activity', 'lead.followup',
-  'research.run', 'research.review', 'draft.create', 'draft.approve', 'draft.send', 'sequence.enroll', 'reports.read',
+  'draft.create', 'draft.approve', 'draft.send', 'sequence.enroll', 'reports.read',
 ]
 
 export const ROLE_POLICY: Record<Role, RolePolicy> = {

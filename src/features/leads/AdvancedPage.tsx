@@ -1,27 +1,25 @@
-// Custom pipelines, sequences, calibration, scheduled research and landing pages.
+// Custom pipelines, sequences, calibration and landing pages.
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui'
 import { api } from '@/lib/api'
 import {
-  dateTime, Field, FOLLOW_UP_TYPES, Header, Pill, QueryState, STAGES, Tabs, toOptions, useAction, useApi, useLeadSettings, useMe, words,
+  dateTime, Field, FOLLOW_UP_TYPES, Header, Pill, QueryState, STAGES, Tabs, toOptions, useAction, useApi, useLeadSettings, words,
 } from './shared'
 
-type Tab = 'pipelines' | 'sequences' | 'calibration' | 'research' | 'pages'
+type Tab = 'pipelines' | 'sequences' | 'calibration' | 'pages'
 
 export function AdvancedPage() {
   const settings = useLeadSettings()
   const [tab, setTab] = useState<Tab>('pipelines')
-  const flag: Record<Tab, string> = { pipelines: 'customPipelines', sequences: 'sequences', calibration: 'calibration', research: 'scheduledResearch', pages: 'landingPages' }
+  const flag: Record<Tab, string> = { pipelines: 'customPipelines', sequences: 'sequences', calibration: 'calibration', pages: 'landingPages' }
   return (
     <div className="flex flex-col gap-4 animate-in">
       <Header title="Advanced lead tools" subtitle="Enable each feature in Lead settings → Advanced features." />
-      <Tabs tabs={[['pipelines', 'Pipelines'], ['sequences', 'Sequences'], ['calibration', 'Score calibration'], ['research', 'Research'], ['pages', 'Landing pages']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['pipelines', 'Pipelines'], ['sequences', 'Sequences'], ['calibration', 'Score calibration'], ['pages', 'Landing pages']]} value={tab} onChange={setTab} />
       {settings.data && !settings.data.features[flag[tab]] && <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">This feature is turned off for the workspace.</p>}
       {tab === 'pipelines' && <Pipelines />}
       {tab === 'sequences' && <Sequences />}
       {tab === 'calibration' && <Calibration />}
-      {tab === 'research' && <Research />}
       {tab === 'pages' && <LandingPages />}
     </div>
   )
@@ -116,33 +114,6 @@ function Calibration() {
           {data.history.map((h: any) => <div key={h.version} className="text-sm text-theme flex gap-2 items-center">v{h.version}: {weights(h.weights)} <Button size="sm" variant="ghost" onClick={() => window.confirm(`Restore the weights of version ${h.version}?`) && rollback.mutate(h.version)}>Restore</Button></div>)}
         </>
       )}</QueryState>
-    </>
-  )
-}
-
-function Research() {
-  const me = useMe()
-  const queue = useApi<any>(['review-queue'], '/research/review-queue')
-  const schedules = useApi<any>(['schedules'], '/research-schedules', undefined, me.can('settings.edit'))
-  const [v, setV] = useState({ name: '', stage: '', cadenceDays: 30, maxLeadsPerRun: 5 })
-  const create = useAction(() => api.post('/research-schedules', { ...v, stage: v.stage || undefined }), 'Schedule approved')
-  const toggle = useAction((s: any) => api.patch(`/research-schedules/${s.id}`, { active: !s.active }), 'Schedule updated')
-  return (
-    <>
-      <h2 className="font-semibold text-theme">Awaiting review</h2>
-      <QueryState query={queue}>{(data) => !data.items.length ? <p className="text-sm text-theme-faint">Nothing waiting.</p> : <ul>{data.items.map((r: any) => <li key={r.researchId} className="text-sm text-theme"><Link className="underline" to={`/leads/${r.leadId}`}>{r.company}</Link>: {r.pendingFields} field(s), {dateTime(r.createdAt)}</li>)}</ul>}</QueryState>
-      {me.can('settings.edit') && (
-        <>
-          <QueryState query={schedules}>{(data) => <>{data.items.map((s: any) => <div key={s.id} className="card p-3 flex flex-wrap gap-2 items-center text-sm text-theme"><strong>{s.name}</strong> every {s.cadenceDays} days, up to {s.maxLeadsPerRun} leads · last run {dateTime(s.lastRunAt)}<Button size="sm" variant="secondary" className="ml-auto" onClick={() => toggle.mutate(s)}>{s.active ? 'Pause' : 'Resume'}</Button></div>)}</>}</QueryState>
-          <form className="card p-4 grid sm:grid-cols-4 gap-2 items-end" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
-            <Field label="Scope name"><input className="input" required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
-            <Field label="Stage"><select className="input" value={v.stage} onChange={(e) => setV({ ...v, stage: e.target.value })}><option value="">All open</option>{toOptions(STAGES.slice(0, 5)).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Field>
-            <Field label="Every (days)"><input type="number" min="7" max="180" className="input" value={v.cadenceDays} onChange={(e) => setV({ ...v, cadenceDays: Number(e.target.value) })} /></Field>
-            <Field label="Max leads per run"><input type="number" min="1" max="20" className="input" value={v.maxLeadsPerRun} onChange={(e) => setV({ ...v, maxLeadsPerRun: Number(e.target.value) })} /></Field>
-            <div><Button type="submit" size="sm" loading={create.isPending}>Approve schedule</Button></div>
-          </form>
-        </>
-      )}
     </>
   )
 }

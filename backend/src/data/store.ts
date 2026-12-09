@@ -3,12 +3,12 @@ import { CollectionReference, DocumentData, Firestore } from 'firebase-admin/fir
 /** Every API-owned collection lives below its workspace, so a path can never cross tenants. */
 export const COLLECTIONS = [
   'leads', 'leadActivities', 'leadFollowUps', 'leadAutomationRules', 'leadAutomationRuns', 'leadSources',
-  'leadResearch', 'leadSuppression',
+  'leadSuppression',
   // supporting records
   'leadSettings', 'leadJobs', 'leadAutomationEffects', 'leadDuplicates', 'leadMatchKeys', 'leadMerges',
   'leadImports', 'leadDrafts', 'leadDeliveries', 'leadAudit', 'leadTouches', 'leadSavedViews',
   'leadNotifications', 'leadUserPrefs', 'leadIdempotency', 'leadCounters', 'leadCallbackEvents',
-  'leadBulkJobs', 'leadSequences', 'leadEnrollments', 'leadResearchSchedules', 'leadCalibrations',
+  'leadBulkJobs', 'leadSequences', 'leadEnrollments', 'leadCalibrations',
   'leadPipelines', 'leadLandingPages', 'leadAttributionModels',
 ] as const
 export type CollectionName = (typeof COLLECTIONS)[number]

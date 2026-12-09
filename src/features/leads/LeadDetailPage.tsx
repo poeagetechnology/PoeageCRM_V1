@@ -5,13 +5,13 @@ import { Button } from '@/components/ui'
 import { api } from '@/lib/api'
 import { ActivityDialog, ConvertDialog, FollowUpDialog, StageDialog } from './LeadDialogs'
 import { LeadForm } from './LeadForm'
-import { OutreachPanel, ResearchPanel } from './LeadAssistPanels'
+import { OutreachPanel } from './OutreachPanel'
 import {
   Confirm, dateTime, Empty, Header, memberName, Pill, QueryState, stageLabel, Tabs, useAction, useApi, useLeadSettings,
   useMe, useMembers, words,
 } from './shared'
 
-type Tab = 'overview' | 'activity' | 'followups' | 'research' | 'outreach' | 'client'
+type Tab = 'overview' | 'activity' | 'followups' | 'outreach' | 'client'
 type Dialog =
   | { kind: 'edit' | 'stage' | 'reopen' | 'activity' | 'convert' | 'request' | 'archive' | 'reject' }
   | { kind: 'followup'; mode: 'create' | 'complete' | 'reschedule' | 'cancel'; item?: any }
@@ -45,7 +45,7 @@ function LeadDetail({ lead }: { lead: any }) {
     return <Empty title="This lead was merged" message="Its history now lives on the surviving record." action={<Link className="btn-primary" to={`/leads/${lead.mergedIntoId}`}>Open surviving lead</Link>} />
   }
   const pipelineStages = settings.data?.activePipeline?.stages.filter((s: any) => s.canonical === lead.status) ?? []
-  const tabs: [Tab, string][] = [['overview', 'Overview'], ['activity', 'Activity'], ['followups', 'Follow-ups'], ['research', 'AI research'], ['outreach', 'Outreach'],
+  const tabs: [Tab, string][] = [['overview', 'Overview'], ['activity', 'Activity'], ['followups', 'Follow-ups'], ['outreach', 'Outreach'],
     ...(lead.convertedClientId ? [['client', 'Related Client'] as [Tab, string]] : [])]
 
   return (
@@ -122,7 +122,6 @@ function LeadDetail({ lead }: { lead: any }) {
           )}
         </QueryState>
       )}
-      {tab === 'research' && <ResearchPanel lead={lead} />}
       {tab === 'outreach' && <OutreachPanel lead={lead} />}
       {tab === 'client' && lead.convertedClientId && (
         <div className="card p-4 text-sm text-theme">Converted {dateTime(lead.convertedAt)}. <Link className="text-brand-400 underline" to={`/clients/${lead.convertedClientId}`}>Open the Client record</Link></div>

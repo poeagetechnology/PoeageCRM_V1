@@ -1,12 +1,10 @@
-// Bulk operations, custom pipelines, fuzzy matching, calibration, scheduled
-// research, landing pages and multi-touch attribution. Each is feature-flagged.
+// Bulk operations, custom pipelines, fuzzy matching, calibration,
+// landing pages and multi-touch attribution. Each is feature-flagged.
 import { Injectable } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
-import { ResearchService } from '../ai/research.service'
 import { AuditService } from '../audit/audit.service'
 import { Clock } from '../common/clock'
-import { ApiError, forbidden, invalid, notFound } from '../common/errors'
-import { describeError, log } from '../common/logger'
+import { ApiError, invalid, notFound } from '../common/errors'
 import { parseDate, serialize, ts } from '../common/serialize'
 import { safeId, Store } from '../data/store'
 import { IntakeService } from '../intake/intake.service'
@@ -24,7 +22,7 @@ import {
   allocateCredit, AttributionModel, ATTRIBUTION_MODELS, calibrate, companySimilarity, CREDIT_UNITS,
 } from './analysis'
 import type {
-  BulkPreviewDto, LandingPageDto, PipelineDto, ResearchScheduleDto, UpdateResearchScheduleDto,
+  BulkPreviewDto, LandingPageDto, PipelineDto,
 } from './advanced.dto'
 
 const DAY = 86_400_000
@@ -45,7 +43,6 @@ export class AdvancedService {
     private readonly settings: SettingsService,
     private readonly members: MembershipService,
     private readonly leads: LeadsService,
-    private readonly research: ResearchService,
     private readonly intake: IntakeService,
     private readonly audit: AuditService,
     private readonly clock: Clock,
@@ -327,101 +324,6 @@ export class AdvancedService {
     const { replacedAt: _a, replacedBy: _b, ...config } = previous
     await this.settings.update(actor, { scoring: config }, settings.revision)
     return this.calibrations(actor)
-  }
-
-  // ─── Scheduled research ─────────────────────────────────
-
-  async schedules(actor: Actor) {
-    actor.require('settings.edit')
-    const snap = await this.store.col(actor.workspaceId, 'leadResearchSchedules').limit(50).get()
-    return { items: snap.docs.map((d) => serialize<any>({ id: d.id, ...d.data() })) }
-  }
-
-  async createSchedule(actor: Actor, dto: ResearchScheduleDto) {
-    actor.require('settings.edit')
-    if (actor.role !== 'admin') throw forbidden('Only an admin can approve scheduled research.')
-    await this.feature(actor.workspaceId, 'scheduledResearch')
-    const ref = this.store.col(actor.workspaceId, 'leadResearchSchedules').doc()
-    const now = this.clock.now()
-    const batch = this.store.db.batch()
-    batch.set(ref, {
-      workspaceId: actor.workspaceId, name: dto.name, stage: dto.stage ?? null, source: dto.source ?? null,
-      cadenceDays: dto.cadenceDays, maxLeadsPerRun: dto.maxLeadsPerRun, active: true, approvedBy: actor.uid, run: 1,
-      lastRunAt: null, lastResult: null, createdAt: ts(now),
-    })
-    enqueueJob(batch, this.store, actor.workspaceId, 'scheduled_research', { scheduleId: ref.id, run: 1 }, { now, id: `research-${ref.id}-1` })
-    this.audit.record(batch, actor.workspaceId, actor.activityActor(), { action: 'research.schedule_approved', details: { id: ref.id, ...dto } })
-    await batch.commit()
-    return this.schedules(actor)
-  }
-
-  async updateSchedule(actor: Actor, id: string, dto: UpdateResearchScheduleDto) {
-    actor.require('settings.edit')
-    const ref = this.store.doc(actor.workspaceId, 'leadResearchSchedules', id)
-    const snap = await ref.get()
-    if (!snap.exists) throw notFound('Schedule')
-    const now = this.clock.now()
-    const batch = this.store.db.batch()
-    const run = (snap.get('run') ?? 1) + 1
-    batch.update(ref, { active: dto.active, run })
-    if (dto.active) enqueueJob(batch, this.store, actor.workspaceId, 'scheduled_research', { scheduleId: id, run }, { now, id: `research-${id}-${run}` })
-    this.audit.record(batch, actor.workspaceId, actor.activityActor(), { action: 'research.schedule_updated', details: { id, active: dto.active } })
-    await batch.commit()
-    return this.schedules(actor)
-  }
-
-  async runSchedule(workspaceId: string, scheduleId: string, run: number) {
-    const ref = this.store.doc(workspaceId, 'leadResearchSchedules', scheduleId)
-    const snap = await ref.get()
-    if (!snap.exists || !snap.get('active') || snap.get('run') !== run) return
-    const settings = await this.settings.get(workspaceId)
-    if (!settings.features.scheduledResearch || !settings.ai.enabled) return
-    const actor = await this.members.actorFor(workspaceId, { uid: snap.get('approvedBy'), email: '', name: 'Scheduled research' })
-    const now = this.clock.now()
-    let done = 0
-    let failed = 0
-    if (actor?.role === 'admin') {
-      let q: FirebaseFirestore.Query = this.store.col(workspaceId, 'leads').where('archived', '==', false).where('isOpen', '==', true)
-      if (snap.get('stage')) q = q.where('status', '==', snap.get('stage'))
-      if (snap.get('source')) q = q.where('source', '==', snap.get('source'))
-      const candidates = await q.limit(200).get()
-      const cutoff = now.getTime() - snap.get('cadenceDays') * DAY
-      for (const doc of candidates.docs) {
-        if (done + failed >= snap.get('maxLeadsPerRun')) break
-        const previous = await this.store.col(workspaceId, 'leadResearch').where('leadId', '==', doc.id).limit(20).get()
-        if (previous.docs.some((r) => r.get('createdAt').toMillis() > cutoff)) continue
-        try {
-          await this.research.research(actor, doc.id)
-          done++
-        } catch (error) {
-          if (error instanceof ApiError && error.code === 'RATE_LIMITED') break
-          failed++
-          log('warn', 'scheduled_research_failed', { leadId: doc.id, error: describeError(error) })
-        }
-      }
-    }
-    const nextRun = run + 1
-    const batch = this.store.db.batch()
-    batch.update(ref, { run: nextRun, lastRunAt: ts(now), lastResult: { researched: done, failed } })
-    enqueueJob(batch, this.store, workspaceId, 'scheduled_research', { scheduleId, run: nextRun },
-      { now, dueAt: new Date(now.getTime() + snap.get('cadenceDays') * DAY), id: `research-${scheduleId}-${nextRun}` })
-    await batch.commit()
-  }
-
-  async reviewQueue(actor: Actor) {
-    actor.require('research.review')
-    const snap = await this.store.col(actor.workspaceId, 'leadResearch').orderBy('createdAt', 'desc').limit(100).get()
-    const pending = snap.docs.filter((d) => (d.get('fields') ?? []).some((f: any) => f.status === 'found' && !f.decision))
-    if (!pending.length) return { items: [] }
-    const leadSnaps = await this.store.db.getAll(...pending.map((d) => this.store.doc(actor.workspaceId, 'leads', d.get('leadId'))))
-    return {
-      items: pending.flatMap((d, i) => {
-        const lead = leadSnaps[i].data() as Lead | undefined
-        if (!lead || lead.archived || !actor.allows('research.review', lead)) return []
-        return [serialize<any>({ researchId: d.id, leadId: d.get('leadId'), company: lead.company, createdAt: d.get('createdAt'),
-          pendingFields: (d.get('fields') as any[]).filter((f) => f.status === 'found' && !f.decision).length })]
-      }),
-    }
   }
 
   // ─── Landing-page builder ───────────────────────────────

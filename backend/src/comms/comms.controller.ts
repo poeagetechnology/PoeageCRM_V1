@@ -1,85 +1,16 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Query, Req } from '@nestjs/common'
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Req } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { CurrentActor, Endpoint, PublicEndpoint, RateLimit } from '../auth/decorators'
 import type { RawBodyRequest } from '../bootstrap'
 import { IdempotencyService } from '../common/idempotency.service'
+import type { Actor } from '../policy/actor'
 import {
   ApproveDraftDto, CallbackDto, CreateDraftDto, CreateIntegrationDto, ReconcileDto, SendDraftDto, UpdateDraftDto,
-} from '../comms/comms.dto'
-import { DraftsService } from '../comms/drafts.service'
-import { InboundService } from '../comms/inbound.service'
-import { ReportWindowDto } from '../insights/insights.dto'
-import type { Actor } from '../policy/actor'
-import { AiDraftDto, ChatDto, MeetingNotesDto, QualificationNotesDto, ResearchDto, ReviewFieldDto } from './ai.dto'
-import { AssistantService } from './assistant.service'
-import { ResearchService } from './research.service'
+} from './comms.dto'
+import { DraftsService } from './drafts.service'
+import { InboundService } from './inbound.service'
 
-const AI_ERRORS = ['NOT_FOUND', 'FEATURE_DISABLED', 'PROVIDER_UNAVAILABLE'] as const
 const SCOPE = 'Limited to leads the caller may see.'
-
-@ApiTags('AI assistance')
-@Controller()
-export class AiController {
-  constructor(
-    private readonly research: ResearchService,
-    private readonly drafts: DraftsService,
-    private readonly assistant: AssistantService,
-  ) {}
-
-  @Post('assistant/chat') @HttpCode(200) @RateLimit('aiPerMinute')
-  @Endpoint({ summary: 'CRM assistant (provider key stays on the server)', errors: ['PROVIDER_UNAVAILABLE'] })
-  chat(@CurrentActor() actor: Actor, @Body() dto: ChatDto) {
-    return this.assistant.chat(actor, dto.messages)
-  }
-
-  @Post('leads/:id/ai/research') @HttpCode(200) @RateLimit('aiPerMinute')
-  @Endpoint({ summary: 'Source-backed company research and field suggestions', permission: 'research.run', scope: SCOPE, errors: [...AI_ERRORS] })
-  run(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: ResearchDto) {
-    return this.research.research(actor, id, dto.context)
-  }
-
-  @Get('leads/:id/ai/research')
-  @Endpoint({ summary: 'Research history', permission: 'lead.read', scope: SCOPE, errors: ['NOT_FOUND'] })
-  list(@CurrentActor() actor: Actor, @Param('id') id: string) {
-    return this.research.list(actor, id)
-  }
-
-  @Post('leads/:id/ai/research/:researchId/review') @HttpCode(200)
-  @Endpoint({ summary: 'Accept, edit, reject or report one suggested field', permission: 'research.review', scope: SCOPE, errors: ['NOT_FOUND', 'STALE_SUGGESTION', 'CONFLICT'] })
-  review(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('researchId') researchId: string, @Body() dto: ReviewFieldDto) {
-    return this.research.review(actor, id, researchId, dto)
-  }
-
-  @Post('leads/:id/ai/score-explanation') @HttpCode(200) @RateLimit('aiPerMinute')
-  @Endpoint({ summary: 'Score breakdown with an optional plain-language explanation', permission: 'lead.read', scope: SCOPE, errors: ['NOT_FOUND'] })
-  explain(@CurrentActor() actor: Actor, @Param('id') id: string) {
-    return this.research.scoreExplanation(actor, id)
-  }
-
-  @Post('leads/:id/ai/qualification') @HttpCode(200) @RateLimit('aiPerMinute')
-  @Endpoint({ summary: 'Suggested stage and discovery questions', permission: 'research.run', scope: SCOPE, errors: [...AI_ERRORS] })
-  qualification(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: QualificationNotesDto) {
-    return this.research.qualification(actor, id, dto.notes)
-  }
-
-  @Post('leads/:id/ai/meeting-summary') @HttpCode(200) @RateLimit('aiPerMinute')
-  @Endpoint({ summary: 'Needs, objections, actions and next step from meeting notes', permission: 'research.run', scope: SCOPE, errors: [...AI_ERRORS] })
-  meeting(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: MeetingNotesDto) {
-    return this.research.meetingSummary(actor, id, dto.transcript)
-  }
-
-  @Post('leads/:id/ai/draft') @HttpCode(200) @RateLimit('aiPerMinute')
-  @Endpoint({ summary: 'Generate an editable outreach draft (never sent automatically)', permission: 'draft.create', scope: SCOPE, errors: [...AI_ERRORS] })
-  draft(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: AiDraftDto) {
-    return this.drafts.generate(actor, id, dto)
-  }
-
-  @Post('lead-dashboard/ai/insights') @HttpCode(200) @RateLimit('aiPerMinute')
-  @Endpoint({ summary: 'Patterns and questions tied to authorized aggregate metrics', permission: 'reports.read', errors: [...AI_ERRORS] })
-  insights(@CurrentActor() actor: Actor, @Query() query: ReportWindowDto) {
-    return this.research.pipelineInsights(actor, query.from, query.to)
-  }
-}
 
 @ApiTags('Outreach')
 @Controller()

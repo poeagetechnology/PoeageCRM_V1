@@ -147,15 +147,6 @@ export class ReportsService {
       automationSuccess = { ...rate(by('success'), by('success') + by('failed')), retrying: by('retrying'), skipped: by('skipped'), failed: by('failed') }
     }
 
-    const research = await this.store.col(ws, 'leadResearch')
-      .where('createdAt', '>=', ts(start)).where('createdAt', '<', ts(end)).limit(2000).get()
-    const leadAccess = new Map(cohort.map((l) => [l.id, true]))
-    const decisions = research.docs
-      .filter((d) => actor.scope('reports.read') === 'workspace' || leadAccess.has(d.get('leadId')))
-      .flatMap((d) => (d.get('fields') ?? []) as { decision: string | null; reportedInaccurate?: boolean }[])
-    const decided = decisions.filter((f) => f.decision)
-    const by = (decision: string) => decided.filter((f) => f.decision === decision).length
-
     return {
       window: {
         from: start.toISOString(), to: end.toISOString(), observedAt: now.toISOString(), scope: actor.scope('reports.read'),
@@ -182,13 +173,6 @@ export class ReportsService {
         openLeads: openLeads.leads.filter((l) => !l.isTest && isOpenStage(l.status)).length,
       },
       automationSuccess,
-      aiQuality: {
-        acceptance: rate(by('accept') + by('edit'), decided.length),
-        accepted: by('accept'), edited: by('edit'), rejected: by('reject'),
-        reportedInaccurate: decisions.filter((f) => f.reportedInaccurate).length,
-        awaitingReview: decisions.length - decided.length,
-        note: 'Acceptance measures review decisions, not factual accuracy.',
-      },
     }
   }
 

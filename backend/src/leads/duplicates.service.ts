@@ -23,7 +23,7 @@ export const MERGE_CHOICE_FIELDS = [
 ] as const
 
 const CHILD_COLLECTIONS: CollectionName[] = [
-  'leadActivities', 'leadFollowUps', 'leadResearch', 'leadDrafts', 'leadDeliveries', 'leadTouches', 'leadEnrollments',
+  'leadActivities', 'leadFollowUps', 'leadDrafts', 'leadDeliveries', 'leadTouches', 'leadEnrollments',
 ]
 const MERGE_BATCH = 200
 

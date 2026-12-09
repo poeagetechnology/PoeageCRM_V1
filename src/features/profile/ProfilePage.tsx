@@ -77,7 +77,7 @@ export function ProfilePage() {
   ] as const
 
   return (
-    <div className="flex flex-col gap-6 animate-in max-w-2xl">
+    <div className="flex flex-col gap-6 animate-in w-full">
       <div>
         <h1 className="page-title">Settings</h1>
         <p className="text-white/40 text-sm mt-0.5">Manage your account and preferences</p>

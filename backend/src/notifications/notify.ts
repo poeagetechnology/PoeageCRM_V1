@@ -6,7 +6,7 @@ import type { Writer } from '../jobs/enqueue'
 
 export const NOTIFICATION_KINDS = [
   'assignment', 'follow_up_due', 'follow_up_overdue', 'stage_change', 'automation_failure', 'automation',
-  'sla_breach', 'duplicate', 'conversion_requested', 'conversion_decided', 'research_ready', 'delivery_problem',
+  'sla_breach', 'duplicate', 'conversion_requested', 'conversion_decided', 'delivery_problem',
 ] as const
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number]
 

@@ -2,8 +2,6 @@
 import { Module } from '@nestjs/common'
 import { AdvancedService } from './advanced/advanced.service'
 import { SequencesService } from './advanced/sequences.service'
-import { AssistantService } from './ai/assistant.service'
-import { ResearchService } from './ai/research.service'
 import { AutomationEngine } from './automation/engine'
 import { RulesService } from './automation/rules.service'
 import { DraftsService } from './comms/drafts.service'
@@ -24,7 +22,7 @@ import { LeadsService } from './leads/leads.service'
 const SERVICES = [
   LeadsService, EngagementService, ConversionService, DuplicatesService, AssignmentService,
   IntakeService, ImportsService, DashboardService, ReportsService, InboxService,
-  AutomationEngine, RulesService, ResearchService, AssistantService, DraftsService, InboundService, UnsubscribeTokens,
+  AutomationEngine, RulesService, DraftsService, InboundService, UnsubscribeTokens,
   SequencesService, AdvancedService, MaintenanceService,
 ]
 

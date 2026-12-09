@@ -74,7 +74,6 @@ export async function startHarness(env: Record<string, string> = {}): Promise<Ha
     FIREBASE_PROJECT_ID: 'demo-poeagecrm',
     RATE_LIMIT_DEFAULT: '100000',
     RATE_LIMIT_INTAKE: '100000',
-    RATE_LIMIT_AI: '100000',
     RATE_LIMIT_IMPORT: '100000',
     RATE_LIMIT_CALLBACK: '100000',
     ...env,

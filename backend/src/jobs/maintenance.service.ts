@@ -79,7 +79,6 @@ export class MaintenanceService {
       await batch.commit()
       removed[label] = (removed[label] ?? 0) + snap.size
     }
-    await purge('research', this.store.col(workspaceId, 'leadResearch').where('createdAt', '<', cutoff(settings.retention.researchDays)))
     await purge('deliveries', this.store.col(workspaceId, 'leadDeliveries').where('createdAt', '<', cutoff(settings.retention.deliveryDays)))
     await purge('jobs', this.store.col(workspaceId, 'leadJobs').where('finishedAt', '<', cutoff(settings.retention.jobDays)))
     await purge('idempotency', this.store.col(workspaceId, 'leadIdempotency').where('expiresAt', '<', ts(now)))

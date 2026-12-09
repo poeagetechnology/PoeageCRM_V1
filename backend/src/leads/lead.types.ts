@@ -155,7 +155,7 @@ export const ACTIVITY_TYPES = [
   'archived', 'restored', 'merged', 'duplicate_detected', 'duplicate_resolved',
   'conversion_requested', 'conversion_decided', 'converted',
   'consent_changed', 'sla_breached', 'automation',
-  'research_requested', 'research_reviewed', 'draft_created', 'draft_approved', 'message_sent',
+  'draft_created', 'draft_approved', 'message_sent',
 ] as const
 export type ActivityType = (typeof ACTIVITY_TYPES)[number]
 

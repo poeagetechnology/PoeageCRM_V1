@@ -39,12 +39,11 @@ export function defaultSettings(): LeadSettings {
       email: { enabled: false, senderName: '', senderAddress: '', requireOptIn: true },
       whatsapp: { enabled: false, approvedTemplates: [] },
     },
-    ai: { enabled: false, approvedResearchDomains: [], dailyRequestLimit: 100 },
-    retention: { enabled: false, importRowDays: 30, researchDays: 180, jobDays: 30, deliveryDays: 365 },
+    retention: { enabled: false, importRowDays: 30, jobDays: 30, deliveryDays: 365 },
     campaignSpend: [],
     features: {
       bulkOperations: false, customPipelines: false, advancedAssignment: false, sequences: false, fuzzyMatching: false,
-      calibration: false, scheduledResearch: false, recommendations: false, landingPages: false, multiTouchAttribution: false,
+      calibration: false, recommendations: false, landingPages: false, multiTouchAttribution: false,
     },
     policyApprovals: {},
   }

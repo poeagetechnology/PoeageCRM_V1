@@ -54,7 +54,6 @@ export function LeadReportsPage() {
               ['First-response SLA compliance', percent(m.firstResponse.slaCompliance), `${counts(m.firstResponse.slaCompliance)}; ${m.firstResponse.awaiting} still within time`],
               ['Follow-ups completed on time', percent(m.followUpCompletion), counts(m.followUpCompletion)],
               ...(m.automationSuccess ? [['Automation success', percent(m.automationSuccess), `${counts(m.automationSuccess)}; ${m.automationSuccess.skipped} skipped`]] : []),
-              ['AI suggestions accepted or edited', percent(m.aiQuality.acceptance), `${counts(m.aiQuality.acceptance)}; ${m.aiQuality.rejected} rejected, ${m.aiQuality.reportedInaccurate} reported inaccurate`],
             ]} />
             <Table title="Stage conversion" head={['From stage', 'Advanced', 'Sample']} rows={m.stageConversion.map((s: any) => [words(s.stage), percent(s), counts(s)])} />
             <Table title="Source quality (original attribution)" head={['Source', 'Campaign', 'Leads', 'Qualified', 'Converted', 'Cost per conversion']}

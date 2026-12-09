@@ -1,7 +1,7 @@
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateIf,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, ValidateIf,
 } from 'class-validator'
-import { PRIORITIES, STAGES } from '../leads/lead.types'
+import { PRIORITIES } from '../leads/lead.types'
 
 export class BulkPreviewDto {
   @IsIn(['assign', 'archive', 'set_priority'])
@@ -60,18 +60,6 @@ export class CalibrationDecisionDto {
 export class RollbackDto {
   @IsInt() @Min(1)
   version: number
-}
-
-export class ResearchScheduleDto {
-  @IsString() @IsNotEmpty() @MaxLength(80) name: string
-  @IsOptional() @IsIn(STAGES) stage?: string
-  @IsOptional() @IsString() @MaxLength(40) source?: string
-  @IsInt() @Min(7) @Max(180) cadenceDays: number
-  @IsInt() @Min(1) @Max(20) maxLeadsPerRun: number
-}
-
-export class UpdateResearchScheduleDto {
-  @IsBoolean() active: boolean
 }
 
 export class LandingPageDto {

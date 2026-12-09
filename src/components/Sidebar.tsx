@@ -73,7 +73,7 @@ const LEAD_ITEMS: (NavItem & { permission: string })[] = [
   { to: '/leads/reports',    icon: <LineChart size={17} />,         label: 'Lead Reports',   permission: 'reports.read' },
   { to: '/automations',      icon: <Workflow size={17} />,          label: 'Automations',    permission: 'automation.read' },
   { to: '/leads/settings',   icon: <SlidersHorizontal size={17} />, label: 'Lead Settings',  permission: 'settings.edit' },
-  { to: '/leads/advanced',   icon: <FlaskConical size={17} />,      label: 'Advanced',       permission: 'research.review' },
+  { to: '/leads/advanced',   icon: <FlaskConical size={17} />,      label: 'Advanced',       permission: 'settings.edit' },
 ]
 const LEAD_ROLES = ['admin', 'project_manager', 'team_lead', 'sales_user']
 // Matches the Firestore rules: sales users cannot read these modules.

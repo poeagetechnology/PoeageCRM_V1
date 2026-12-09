@@ -8,8 +8,7 @@ export interface AppConfig {
   usingEmulators: boolean
   publicApiUrl: string
   unsubscribeSecret: string
-  rateLimits: { defaultPerMinute: number; intakePerMinute: number; aiPerMinute: number; importPerMinute: number; callbackPerMinute: number }
-  ai: { apiKey?: string; model: string; assistantModel: string }
+  rateLimits: { defaultPerMinute: number; intakePerMinute: number; importPerMinute: number; callbackPerMinute: number }
   worker: { pollMs: number; batchSize: number; leaseMs: number }
 }
 
@@ -58,14 +57,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimits: {
       defaultPerMinute: int(env.RATE_LIMIT_DEFAULT, 300, 'RATE_LIMIT_DEFAULT'),
       intakePerMinute: int(env.RATE_LIMIT_INTAKE, 20, 'RATE_LIMIT_INTAKE'),
-      aiPerMinute: int(env.RATE_LIMIT_AI, 10, 'RATE_LIMIT_AI'),
       importPerMinute: int(env.RATE_LIMIT_IMPORT, 10, 'RATE_LIMIT_IMPORT'),
       callbackPerMinute: int(env.RATE_LIMIT_CALLBACK, 300, 'RATE_LIMIT_CALLBACK'),
-    },
-    ai: {
-      apiKey: env.ANTHROPIC_API_KEY || undefined,
-      model: env.AI_MODEL || 'claude-opus-5-5',
-      assistantModel: env.AI_ASSISTANT_MODEL || 'claude-sonnet-4-6',
     },
     worker: {
       pollMs: int(env.WORKER_POLL_MS, 5000, 'WORKER_POLL_MS'),

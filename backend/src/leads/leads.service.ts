@@ -92,8 +92,6 @@ export class LeadsService {
         followUp: can('lead.followup') && !lead.archived,
         convert: can('lead.convert') && !lead.convertedClientId && !lead.archived,
         requestConversion: can('lead.convert.request') && !lead.convertedClientId && !lead.archived && !actor.allows('lead.convert', lead),
-        research: can('research.run') && !lead.archived && settings.ai.enabled,
-        reviewResearch: can('research.review') && !lead.archived,
         draft: can('draft.create') && !lead.archived,
         approveDraft: can('draft.approve') && !lead.archived,
         sendDraft: can('draft.send') && !lead.archived,

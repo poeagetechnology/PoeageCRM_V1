@@ -1,10 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common'
 import { ApiTags } from '@nestjs/swagger'
 import { CurrentActor, Endpoint, PublicEndpoint, RateLimit } from '../auth/decorators'
 import type { Actor } from '../policy/actor'
 import {
   ActivatePipelineDto, AttributionQueryDto, BulkPreviewDto, CalibrationDecisionDto, LandingPageDto, PipelineDto,
-  PipelineStageDto, ResearchScheduleDto, RollbackDto, SequenceDto, UpdateResearchScheduleDto,
+  PipelineStageDto, RollbackDto, SequenceDto,
 } from './advanced.dto'
 import { AdvancedService } from './advanced.service'
 import { SequencesService } from './sequences.service'
@@ -105,24 +105,6 @@ export class AdvancedController {
   @Post('scoring/rollback') @HttpCode(200)
   @Endpoint({ summary: 'Restore an earlier score configuration', permission: 'settings.edit', errors: ['NOT_FOUND'] })
   rollback(@CurrentActor() actor: Actor, @Body() dto: RollbackDto) { return this.advanced.rollbackScoring(actor, dto.version) }
-
-  @Get('research-schedules')
-  @Endpoint({ summary: 'Scheduled research', permission: 'settings.edit' })
-  schedules(@CurrentActor() actor: Actor) { return this.advanced.schedules(actor) }
-
-  @Post('research-schedules')
-  @Endpoint({ summary: 'Approve a research scope, cadence and limit', permission: 'settings.edit', errors: [...FLAG] })
-  createSchedule(@CurrentActor() actor: Actor, @Body() dto: ResearchScheduleDto) { return this.advanced.createSchedule(actor, dto) }
-
-  @Patch('research-schedules/:id')
-  @Endpoint({ summary: 'Pause or resume scheduled research', permission: 'settings.edit', errors: ['NOT_FOUND'] })
-  updateSchedule(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateResearchScheduleDto) {
-    return this.advanced.updateSchedule(actor, id, dto)
-  }
-
-  @Get('research/review-queue')
-  @Endpoint({ summary: 'Research awaiting review', permission: 'research.review' })
-  reviewQueue(@CurrentActor() actor: Actor) { return this.advanced.reviewQueue(actor) }
 
   @Get('landing-pages')
   @Endpoint({ summary: 'Landing pages', permission: 'intake.manage' })
