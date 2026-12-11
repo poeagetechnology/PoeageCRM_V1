@@ -40,7 +40,8 @@ const MONTHS = [
   'July','August','September','October','November','December',
 ]
 
-const ymd = (d: Date) => d.toISOString().split('T')[0]
+// Local calendar date (toISOString would shift the day for timezones ahead of UTC).
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 interface EventForm {
   title: string; type: EventType; date: string; time: string
@@ -238,7 +239,7 @@ export function CalendarPage() {
                         'min-h-[88px] border-r border-b border-white/[0.04] p-1.5 transition-colors',
                         date ? 'cursor-pointer hover:bg-white/[0.02]' : 'bg-white/[0.01]',
                         isWeekend && date ? 'bg-white/[0.015]' : '',
-                        '(i+1) % 7 === 0 && border-r-0'
+                        (i + 1) % 7 === 0 && 'border-r-0'
                       )}>
                       {dayNum && (
                         <>

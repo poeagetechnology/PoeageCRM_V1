@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/google-news/:path*", "destination": "https://news.google.com/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

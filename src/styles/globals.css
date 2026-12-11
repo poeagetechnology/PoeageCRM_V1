@@ -148,6 +148,13 @@ html.dark {
 .light .text-white\/30 { color: color-mix(in srgb, var(--text) 30%, transparent) !important; }
 .light .text-white\/20 { color: color-mix(in srgb, var(--text) 20%, transparent) !important; }
 .light .text-white\/10 { color: color-mix(in srgb, var(--text) 10%, transparent) !important; }
+/* In-between opacity steps used by some pages (calendar, etc.) */
+.light .text-white\/85 { color: color-mix(in srgb, var(--text) 85%, transparent) !important; }
+.light .text-white\/55 { color: color-mix(in srgb, var(--text) 55%, transparent) !important; }
+.light .text-white\/45 { color: color-mix(in srgb, var(--text) 45%, transparent) !important; }
+.light .text-white\/35 { color: color-mix(in srgb, var(--text) 35%, transparent) !important; }
+.light .text-white\/25 { color: color-mix(in srgb, var(--text) 30%, transparent) !important; }
+.light .text-white\/15 { color: color-mix(in srgb, var(--text) 15%, transparent) !important; }
 
 .light .hover\:text-white:hover { color: var(--text) !important; }
 .light .hover\:text-white\/70:hover { color: color-mix(in srgb, var(--text) 70%, transparent) !important; }

@@ -32,6 +32,8 @@ const app = initializeApp(useEmulators ? { ...firebaseConfig, projectId: "demo-p
 export const auth = getAuth(app);
 
 export const db = initializeFirestore(app, {
+  // Optional fields (department, photoURL, ...) may be undefined; skip them instead of throwing.
+  ignoreUndefinedProperties: true,
   localCache: persistentLocalCache({
     tabManager: persistentMultipleTabManager()
   })
