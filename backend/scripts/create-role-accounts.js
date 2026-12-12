@@ -1,6 +1,6 @@
 // Creates one account per role in the Firebase project named by FIREBASE_PROJECT_ID.
 //
-//   node --env-file=.env scripts/create-role-accounts.js --email you@yourdomain.com
+//   node --env-file=../.env scripts/create-role-accounts.js --email you@yourdomain.com
 //
 // Accounts are named you+admin@yourdomain.com, you+hr@yourdomain.com, and so on.
 // Options:
@@ -37,7 +37,7 @@ async function main() {
   })
 
   const projectId = process.env.FIREBASE_PROJECT_ID
-  if (!projectId) throw new Error('FIREBASE_PROJECT_ID is not set. Run with --env-file=.env')
+  if (!projectId) throw new Error('FIREBASE_PROJECT_ID is not set. Run with --env-file=../.env')
 
   const [local, domain, extra] = (values.email || '').trim().toLowerCase().split('@')
   if (!local || !domain || !domain.includes('.') || extra !== undefined) {

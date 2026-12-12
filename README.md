@@ -38,32 +38,17 @@ npm install
 4. Enable **Firestore Database** → Start in test mode (or locked mode, then add rules)
 5. Enable **Storage** (optional for file uploads) in Firebase Console → Storage
 
-6. Copy `.env.example` to `.env.local` and fill in your credentials.
+6. Copy `.env.example` to `.env` in the project root. It is the only env file, used by both the frontend and the backend.
 
-- macOS/Linux:
-  ```bash
-  cp .env.example .env.local
-  ```
-- Windows PowerShell:
-  ```powershell
-  Copy-Item .env.example .env.local
-  ```
-
-7. Open `.env.local` and replace placeholder values from Firebase Console → Project Settings → General → Your apps.
-
-```env
-VITE_FIREBASE_API_KEY=AIzaSy...
-VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
-VITE_FIREBASE_PROJECT_ID=your-project-id
-VITE_FIREBASE_STORAGE_BUCKET=your-project-id.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=123456789
-VITE_FIREBASE_APP_ID=1:123456789:web:abc123
+```powershell
+Copy-Item .env.example .env
 ```
 
-8. Ensure `.env.local` is in `.gitignore` (it is by default). Do not commit secret keys.
+7. Fill in the values. Only names starting with `VITE_` reach the browser. The Firebase web config uses the `VITE_FIREBASE_*` names.
+
+8. `.env` is in `.gitignore`. Never commit it.
 
 9. In Firebase Authentication settings, add your app's domains to **Authorized domains**. Workspace invitations require invitees to verify their email before joining.
-10. Check Firebase config in `src/lib/firebase.ts`. It reads from `import.meta.env` and falls back to dummy placeholders if missing.
 
 ### 3. Deploy Firestore Rules
 
@@ -108,6 +93,8 @@ npm run dev
 ```
 
 Visit [http://localhost:5173](http://localhost:5173) and create your first account.
+
+Leads and notifications also need the backend. In a second terminal, run `npm install --prefix backend` once, then `npm run dev:api`.
 
 ---
 

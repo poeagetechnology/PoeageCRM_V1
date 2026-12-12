@@ -49,4 +49,4 @@ backend/openapi.json
 *service-account*.json
 *serviceAccount*.json
 *-firebase-adminsdk-*.json
-backend/.env
+

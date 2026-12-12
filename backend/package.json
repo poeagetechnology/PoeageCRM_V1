@@ -9,8 +9,8 @@
   "scripts": {
     "build": "node scripts/compile.js tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node --env-file-if-exists=.env dist/main.js",
-    "start:worker": "node --env-file-if-exists=.env dist/worker.js",
+    "start": "node --env-file-if-exists=../.env dist/main.js",
+    "start:worker": "node --env-file-if-exists=../.env dist/worker.js",
     "test:compile": "node scripts/compile.js tsconfig.json",
     "test:emulator": "npm run test:compile && firebase --config ../firebase.emulators.json --project demo-poeagecrm emulators:exec --only auth,firestore \"node scripts/run-tests.js integration\"",
     "test:e2e": "npm run test:compile && npm run build && firebase --config ../firebase.emulators.json --project demo-poeagecrm emulators:exec --only auth,firestore \"node scripts/run-tests.js e2e\"",
