@@ -5,7 +5,9 @@ import { doc, updateDoc } from 'firebase/firestore'
 import { auth, db } from '@/lib/firebase'
 import { useAuthStore } from '@/hooks/useAuthStore'
 import { Avatar, Button, Input, Select } from '@/components/ui'
-import { User, Lock, Bell, LogOut } from 'lucide-react'
+import { User, Lock, LogOut } from 'lucide-react'
+import { useToast } from '@/hooks/useToast'
+import { errorMessage } from '@/lib/errors'
 import { useNavigate } from 'react-router-dom'
 import { authService } from '@/services/authService'
 
@@ -16,14 +18,15 @@ const DEPT_OPTIONS = [
 export function ProfilePage() {
   const { user, setUser, logout } = useAuthStore()
   const navigate = useNavigate()
-  const [tab, setTab] = useState<'profile' | 'security' | 'notifications'>('profile')
+  const [tab, setTab] = useState<'profile' | 'security'>('profile')
+  const { error: showError } = useToast()
   const [saving, setSaving] = useState(false)
   const [pwSaving, setPwSaving] = useState(false)
   const [pwError, setPwError] = useState('')
   const [pwSuccess, setPwSuccess] = useState(false)
   const [profileSuccess, setProfileSuccess] = useState(false)
 
-  const { register, handleSubmit } = useForm({
+  const { register, handleSubmit, formState: { errors } } = useForm({
     defaultValues: { displayName: user?.displayName || '', department: user?.department || '' },
   })
 
@@ -34,11 +37,19 @@ export function ProfilePage() {
     setSaving(true)
     setProfileSuccess(false)
     try {
-      await updateProfile(auth.currentUser, { displayName: data.displayName })
-      await updateDoc(doc(db, 'users', auth.currentUser.uid), { displayName: data.displayName, department: data.department })
-      setUser({ ...user!, displayName: data.displayName, department: data.department })
+      const displayName = data.displayName.trim()
+      const changes = { displayName, department: data.department }
+      await updateProfile(auth.currentUser, { displayName })
+      await updateDoc(doc(db, 'users', auth.currentUser.uid), changes)
+      setUser({ ...user!, ...changes })
+      // The member directory is what teammates see in chat and assignment lists.
+      // Workspaces on older rules refuse this; the profile itself is already saved.
+      await updateDoc(doc(db, 'workspaces', user!.workspaceId, 'members', auth.currentUser.uid), changes)
+        .catch(() => undefined)
       setProfileSuccess(true)
       setTimeout(() => setProfileSuccess(false), 3000)
+    } catch (e) {
+      showError('Profile not saved', errorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -58,7 +69,10 @@ export function ProfilePage() {
       setPwSuccess(true)
       setTimeout(() => setPwSuccess(false), 3000)
     } catch (e: any) {
-      setPwError(e.code === 'auth/wrong-password' ? 'Current password is incorrect.' : 'Failed to update password.')
+      setPwError(
+        e.code === 'auth/wrong-password' || e.code === 'auth/invalid-credential' ? 'Current password is incorrect.'
+          : e.code === 'auth/too-many-requests' ? 'Too many attempts. Try again later.'
+            : errorMessage(e))
     } finally {
       setPwSaving(false)
     }
@@ -73,7 +87,6 @@ export function ProfilePage() {
   const TABS = [
     { key: 'profile', label: 'Profile', icon: <User size={15} /> },
     { key: 'security', label: 'Security', icon: <Lock size={15} /> },
-    { key: 'notifications', label: 'Notifications', icon: <Bell size={15} /> },
   ] as const
 
   return (
@@ -90,7 +103,7 @@ export function ProfilePage() {
           <div className="font-display font-bold text-xl text-white">{user?.displayName}</div>
           <div className="text-white/40 text-sm">{user?.email}</div>
           <div className="mt-1.5">
-            <span className="badge bg-brand-500/10 text-brand-400">{user?.role}</span>
+            <span className="badge bg-brand-500/10 text-brand-400 capitalize">{user?.role?.replace(/_/g, ' ')}</span>
           </div>
         </div>
       </div>
@@ -114,7 +127,7 @@ export function ProfilePage() {
             </div>
           )}
           <form onSubmit={handleSubmit(onProfileSubmit)} className="flex flex-col gap-4">
-            <Input label="Display Name" placeholder="Your name" {...register('displayName', { required: 'Required' })} />
+            <Input label="Display Name" placeholder="Your name" error={errors.displayName?.message} {...register('displayName', { validate: v => Boolean(v.trim()) || 'Required' })} />
             <div className="flex flex-col gap-1">
               <label className="label">Email</label>
               <input className="input opacity-50 cursor-not-allowed" value={user?.email || ''} disabled />
@@ -148,40 +161,12 @@ export function ProfilePage() {
 
           <div className="mt-8 pt-6 border-t border-white/5">
             <h3 className="font-semibold text-white mb-2">Danger Zone</h3>
-            <p className="text-sm text-white/40 mb-4">Sign out from all sessions</p>
+            <p className="text-sm text-white/40 mb-4">Sign out on this device</p>
             <Button variant="danger" icon={<LogOut size={15} />} onClick={handleSignOut}>Sign Out</Button>
           </div>
         </div>
       )}
 
-      {tab === 'notifications' && (
-        <div className="card p-6">
-          <h3 className="font-semibold text-white mb-5">Notification Preferences</h3>
-          <div className="flex flex-col gap-4">
-            {[
-              { label: 'Task assigned to me', desc: 'Notify when a task is assigned to you' },
-              { label: 'Project deadline approaching', desc: '3 days before project deadline' },
-              { label: 'Payroll processed', desc: 'When your payslip is ready' },
-              { label: 'Client message', desc: 'New messages from clients' },
-              { label: 'Invoice overdue', desc: 'When an invoice becomes overdue' },
-            ].map((n, i) => (
-              <div key={i} className="flex items-center justify-between p-3 bg-white/5 rounded-lg">
-                <div>
-                  <div className="text-sm font-medium text-white/80">{n.label}</div>
-                  <div className="text-xs text-white/30 mt-0.5">{n.desc}</div>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" defaultChecked className="sr-only peer" />
-                  <div className="w-9 h-5 bg-surface-600 peer-checked:bg-brand-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4" />
-                </label>
-              </div>
-            ))}
-          </div>
-          <div className="flex justify-end mt-6">
-            <Button onClick={() => {}}>Save Preferences</Button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

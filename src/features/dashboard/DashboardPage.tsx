@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid,
@@ -11,23 +11,18 @@ import {
 import { StatCard, Badge, ProgressBar, LoadingSpinner } from '@/components/ui'
 import { useAuthStore } from '@/hooks/useAuthStore'
 import { clientsService, projectsService, tasksService, employeesService } from '@/services/firestoreService'
+import { LoadError } from '@/components/LoadError'
+import { useLoader } from '@/hooks/useLoader'
+import { access } from '@/lib/access'
+import { compactMoney, loadMoney } from '@/lib/analytics'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { Project, Task } from '@/types'
 
-const revenueData = [
-  { month: 'Jul', revenue: 42000, expenses: 28000 },
-  { month: 'Aug', revenue: 55000, expenses: 31000 },
-  { month: 'Sep', revenue: 47000, expenses: 29000 },
-  { month: 'Oct', revenue: 63000, expenses: 35000 },
-  { month: 'Nov', revenue: 58000, expenses: 32000 },
-  { month: 'Dec', revenue: 71000, expenses: 38000 },
-]
-
-const taskStatusData = [
-  { name: 'Done', value: 48, color: '#10b981' },
-  { name: 'In Progress', value: 27, color: '#3b82f6' },
-  { name: 'Review', value: 12, color: '#a78bfa' },
-  { name: 'To Do', value: 21, color: '#ffffff20' },
+const TASK_SLICES = [
+  { status: 'done', name: 'Done', color: '#10b981' },
+  { status: 'in_progress', name: 'In Progress', color: '#3b82f6' },
+  { status: 'review', name: 'Review', color: '#a78bfa' },
+  { status: 'todo', name: 'To Do', color: '#94a3b8' },
 ]
 
 const CustomTooltip = ({ active, payload, label }: any) => {
@@ -45,32 +40,39 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 }
 
 export function DashboardPage() {
-  const [loading, setLoading] = useState(true)
+  const role = useAuthStore(s => s.user?.role)
   const [stats, setStats] = useState({ clients: 0, projects: 0, tasks: 0, employees: 0 })
   const [recentProjects, setRecentProjects] = useState<Project[]>([])
   const [urgentTasks, setUrgentTasks] = useState<Task[]>([])
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const [clients, projects, tasks, employees] = await Promise.all([
-          clientsService.getAll(),
-          projectsService.getAll(),
-          tasksService.getAll(),
-          // Sales users cannot read the employee directory.
-          useAuthStore.getState().user?.role === 'sales_user' ? Promise.resolve([]) : employeesService.getAll(),
-        ])
-        setStats({ clients: clients.length, projects: projects.length, tasks: tasks.length, employees: employees.length })
-        setRecentProjects(projects.slice(0, 5))
-        setUrgentTasks(tasks.filter(t => t.priority === 'critical' || t.priority === 'high').slice(0, 5))
-      } catch (e) {
-        console.error(e)
-      } finally {
-        setLoading(false)
-      }
-    }
-    load()
-  }, [])
+  const [taskStatusData, setTaskStatusData] = useState<{ name: string; value: number; color: string }[]>([])
+  const [money, setMoney] = useState<{ month: string; revenue: number; expenses: number }[] | null>(null)
+
+  const { loading, error, reload } = useLoader(async () => {
+    const [clients, projects, tasks, employees, byMonth] = await Promise.all([
+      clientsService.getAll(),
+      projectsService.getAll(),
+      tasksService.getAll(),
+      // Sales users cannot read the employee directory.
+      access.isSales(role) ? Promise.resolve([]) : employeesService.getAll(),
+      loadMoney(role),
+    ])
+    const open = tasks.filter(t => t.status !== 'done')
+    setStats({
+      clients: clients.filter(c => c.status === 'active').length,
+      projects: projects.length,
+      tasks: open.length,
+      employees: employees.filter(e => e.status !== 'inactive').length,
+    })
+    setRecentProjects(projects.slice(0, 5))
+    const rank = { critical: 0, high: 1, medium: 2, low: 3 }
+    setUrgentTasks(open
+      .filter(t => t.priority === 'critical' || t.priority === 'high')
+      .sort((a, b) => rank[a.priority] - rank[b.priority] || (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+      .slice(0, 5))
+    setTaskStatusData(TASK_SLICES.map(({ status, name, color }) => ({ name, color, value: tasks.filter(t => t.status === status).length })))
+    setMoney(byMonth)
+  })
 
   if (loading) return <LoadingSpinner />
 
@@ -85,22 +87,24 @@ export function DashboardPage() {
         <div className="text-sm text-white/30">{new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</div>
       </div>
 
+      <LoadError message={error} onRetry={reload} />
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Active Clients" value={stats.clients} icon={<Users size={18} />} color="text-brand-400" trend={12} />
-        <StatCard title="Projects" value={stats.projects} icon={<Briefcase size={18} />} color="text-accent-400" trend={5} />
-        <StatCard title="Open Tasks" value={stats.tasks} icon={<CheckSquare size={18} />} color="text-success" trend={-3} />
-        <StatCard title="Team Members" value={stats.employees} icon={<UserCog size={18} />} color="text-warning" />
+        <StatCard title="Active Clients" value={stats.clients} icon={<Users size={18} />} color="text-brand-400" />
+        <StatCard title="Projects" value={stats.projects} icon={<Briefcase size={18} />} color="text-accent-400" />
+        <StatCard title="Open Tasks" value={stats.tasks} icon={<CheckSquare size={18} />} color="text-success" />
+        {!access.isSales(role) && <StatCard title="Team Members" value={stats.employees} icon={<UserCog size={18} />} color="text-warning" />}
       </div>
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Revenue Chart */}
-        <div className="card p-5 lg:col-span-2">
+        {money && <div className="card p-5 lg:col-span-2">
           <div className="flex items-center justify-between mb-5">
             <div>
               <h2 className="font-semibold text-white">Revenue vs Expenses</h2>
-              <p className="text-xs text-white/30 mt-0.5">Last 6 months</p>
+              <p className="text-xs text-white/30 mt-0.5">Paid invoices and paid payroll, last 6 months</p>
             </div>
             <div className="flex items-center gap-4 text-xs">
               <span className="flex items-center gap-1.5 text-white/40"><span className="w-2 h-2 rounded-full bg-brand-400" />Revenue</span>
@@ -108,7 +112,7 @@ export function DashboardPage() {
             </div>
           </div>
           <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={revenueData} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
+            <AreaChart data={money} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
               <defs>
                 <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2} />
@@ -119,15 +123,15 @@ export function DashboardPage() {
                   <stop offset="95%" stopColor="#ef4444" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-              <XAxis dataKey="month" tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => `$${v/1000}k`} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-soft)" />
+              <XAxis dataKey="month" tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} />
+              <YAxis tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={compactMoney} />
               <Tooltip content={<CustomTooltip />} />
               <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#3b82f6" strokeWidth={2} fill="url(#rev)" />
               <Area type="monotone" dataKey="expenses" name="Expenses" stroke="#ef4444" strokeWidth={2} fill="url(#exp)" />
             </AreaChart>
           </ResponsiveContainer>
-        </div>
+        </div>}
 
         {/* Task Breakdown */}
         <div className="card p-5">

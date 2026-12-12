@@ -11,12 +11,13 @@ import { Avatar } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { useApi, useMe } from '@/features/leads/shared'
+import { useChats } from '@/hooks/useChats'
+import { access } from '@/lib/access'
 
 interface NavItem {
   to: string
   icon: React.ReactNode
   label: string
-  badge?: number
 }
 
 interface NavGroup {
@@ -38,7 +39,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Communication',
     items: [
-      { to: '/messaging',  icon: <MessageSquare size={17} />, label: 'Messaging', badge: 5 },
+      { to: '/messaging',  icon: <MessageSquare size={17} />, label: 'Messaging' },
       { to: '/calendar',   icon: <Calendar size={17} />,      label: 'Calendar' },
       { to: '/news',       icon: <Newspaper size={17} />,     label: 'Live News' },
     ],
@@ -77,7 +78,9 @@ const LEAD_ITEMS: (NavItem & { permission: string })[] = [
 ]
 const LEAD_ROLES = ['admin', 'project_manager', 'team_lead', 'sales_user']
 // Matches the Firestore rules: sales users cannot read these modules.
-const HIDDEN_FOR_SALES = ['/billing', '/subscriptions', '/employees', '/attendance-payroll', '/certifications']
+const HIDDEN_FOR_SALES = ['/billing', '/subscriptions', '/employees', '/reports', '/certifications']
+// Salaries: admins, HR and finance only.
+const SALARY_PAGES = ['/payroll', '/attendance-payroll']
 
 const SYSTEM_ITEMS: NavItem[] = [
   { to: '/profile', icon: <User size={17} />, label: 'Profile & Settings' },
@@ -87,6 +90,7 @@ export function Sidebar() {
   const { user, logout } = useAuthStore()
   const navigate = useNavigate()
   const [signingOut, setSigningOut] = useState(false)
+  const unreadMessages = useChats().chats.reduce((sum, chat) => sum + chat.unread, 0)
   const me = useMe()
   const inbox = useApi<any>(['notifications', 'badge'], '/notifications', { pageSize: 1 })
   const unread: number = inbox.data?.unread ?? 0
@@ -96,7 +100,12 @@ export function Sidebar() {
 
   const handleSignOut = async () => {
     setSigningOut(true)
-    await authService.signOut()
+    try {
+      await authService.signOut()
+    } catch {
+      setSigningOut(false)
+      return
+    }
     logout()
     navigate('/signin')
   }
@@ -136,8 +145,8 @@ export function Sidebar() {
               {group.label}
             </div>
             {group.items
-              .filter(item => item.to !== '/payroll' || ['admin', 'finance', 'hr'].includes(user?.role || ''))
-              .filter(item => user?.role !== 'sales_user' || !HIDDEN_FOR_SALES.includes(item.to))
+              .filter(item => !SALARY_PAGES.includes(item.to) || access.viewSalaries(user?.role))
+              .filter(item => !access.isSales(user?.role) || !HIDDEN_FOR_SALES.includes(item.to))
               .map(item => (
               <NavLink
                 key={item.to}
@@ -146,9 +155,9 @@ export function Sidebar() {
               >
                 {item.icon}
                 <span className="flex-1">{item.label}</span>
-                {item.badge != null && item.badge > 0 && (
+                {item.to === '/messaging' && unreadMessages > 0 && (
                   <span className="ml-auto bg-brand-500 text-white text-[10px] rounded-full px-1.5 py-0.5 leading-none font-semibold">
-                    {item.badge}
+                    {unreadMessages > 99 ? '99+' : unreadMessages}
                   </span>
                 )}
               </NavLink>
@@ -189,7 +198,7 @@ export function Sidebar() {
           <button
             onClick={handleSignOut}
             disabled={signingOut}
-            className="opacity-0 group-hover:opacity-100 p-1 hover:text-danger text-theme-faint transition-all"
+            className="opacity-60 group-hover:opacity-100 p-1 hover:text-danger text-theme-faint transition-all"
             title="Sign out"
           >
             <LogOut size={14} />

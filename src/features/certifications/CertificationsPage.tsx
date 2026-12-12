@@ -6,6 +6,10 @@ import { useToast } from '@/hooks/useToast'
 import { certificationsService } from '@/services/firestoreService'
 import type { Certification } from '@/types'
 import { downloadElementAsPdf } from '@/utils/downloadPdf'
+import { PrintPortal, afterRender, printAfterRender } from '@/components/PrintPortal'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { useWorkspaceName } from '@/hooks/useWorkspaceName'
+import { access } from '@/lib/access'
 
 // ─── Types ───────────────────────────────────────────────
 const GRADE_COLORS: Record<string, string> = {
@@ -17,7 +21,7 @@ const GRADE_COLORS: Record<string, string> = {
 }
 
 // ─── Certificate Layout (print) ───────────────────────────
-function CertificateLayout({ cert }: { cert: Certification }) {
+function CertificateLayout({ cert, company }: { cert: Certification; company: string }) {
   const dateStr = new Date(cert.completionDate + 'T00:00:00').toLocaleDateString('en-US', {
     year: 'numeric', month: 'long', day: 'numeric',
   })
@@ -51,7 +55,7 @@ function CertificateLayout({ cert }: { cert: Certification }) {
           <svg viewBox="0 0 24 24" fill="white" width="34" height="34"><path d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
         </div>
         <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 3, textTransform: 'uppercase', color: '#1e3a8a', fontFamily: 'Arial, sans-serif' }}>
-          PoeageCRM
+          {company}
         </div>
         <div style={{ width: 60, height: 2, background: '#b8860b', margin: '8px auto 0' }} />
       </div>
@@ -135,7 +139,7 @@ function CertificateLayout({ cert }: { cert: Certification }) {
         <div style={{ textAlign: 'center', minWidth: 140 }}>
           <div style={{ borderTop: '1.5px solid #374151', paddingTop: 8 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>Vignesh K</div>
-            <div style={{ fontSize: 10, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 1, fontFamily: 'Arial,sans-serif', marginTop: 2 }}>Director, PoeageCRM</div>
+            <div style={{ fontSize: 10, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 1, fontFamily: 'Arial,sans-serif', marginTop: 2 }}>Director, {company}</div>
           </div>
         </div>
       </div>
@@ -154,10 +158,12 @@ export function CertificationsPage() {
   const [filterCourse, setFilterCourse] = useState('')
   const [filterGrade, setFilterGrade] = useState('')
   const { success, error: showError } = useToast()
+  const company = useWorkspaceName()
+  const isSales = access.isSales(useAuthStore(s => s.user?.role))
 
   const loadCertificates = async () => {
+    if (isSales) { setLoading(false); return }
     try {
-      setLoading(true)
       setCerts(await certificationsService.getAll())
     } catch (e) {
       showError('Unable to load certificates', e instanceof Error ? e.message : 'Please try again.')
@@ -179,13 +185,21 @@ export function CertificationsPage() {
   const courses = [...new Set(certs.map(c => c.courseName))]
 
   const filtered = certs.filter(c => {
-    if (search && !c.internName.toLowerCase().includes(search.toLowerCase())) return false
+    if (search && !(c.internName || '').toLowerCase().includes(search.toLowerCase())) return false
     if (filterCourse && c.courseName !== filterCourse) return false
     if (filterGrade && c.grade !== filterGrade) return false
     return true
   })
 
-  const nextCertId = () => `CERT-${new Date().getFullYear()}-${String(certs.length + 1).padStart(3, '0')}`
+  // One past the highest number issued, so a deleted certificate's ID is never reused.
+  const nextCertId = () => {
+    const year = new Date().getFullYear()
+    const highest = certs.reduce((max, c) => {
+      const match = new RegExp(`^CERT-${year}-(\\d+)$`).exec(c.certId || '')
+      return match ? Math.max(max, Number(match[1])) : max
+    }, 0)
+    return `CERT-${year}-${String(highest + 1).padStart(3, '0')}`
+  }
 
   const addCert = async () => {
     if (!form.internName || !form.courseName || !form.completionDate || !form.instructorName) return
@@ -225,13 +239,12 @@ export function CertificationsPage() {
 
   const handlePrint = (cert: Certification) => {
     setPrintCert(cert)
-    setTimeout(() => window.print(), 200)
+    printAfterRender()
   }
 
   const handleDownload = async (cert: Certification) => {
     setPrintCert(cert)
-    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
-    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
+    await afterRender()
     try {
       await downloadElementAsPdf(
         'certificate-download',
@@ -244,21 +257,15 @@ export function CertificationsPage() {
     }
   }
 
+  if (isSales) return <p className="text-center text-sm text-white/40 py-20">Certifications are not available for your role.</p>
+
   return (
     <div className="flex flex-col gap-6 animate-in">
-      <style>{`
-        @media print {
-          .no-print { display: none !important; }
-          .print-only { display: block !important; }
-          @page { margin: 0; size: A4 landscape; }
-        }
-        .print-only { display: none; }
-      `}</style>
-
-      {/* Certificate shown only when printing */}
-      <div id="certificate-download" className="print-only fixed left-[-10000px] top-0 w-[840px] bg-white z-[9999] flex items-center justify-center">
-        {printCert && <CertificateLayout cert={printCert} />}
-      </div>
+      {printCert && (
+        <PrintPortal id="certificate-download" width={840} landscape>
+          <CertificateLayout cert={printCert} company={company} />
+        </PrintPortal>
+      )}
 
       {/* ── Header ──────────────────────────────────── */}
       <div className="page-header no-print">
@@ -315,7 +322,7 @@ export function CertificationsPage() {
       </div>
 
       {/* ── Table ─────────────────────────────────────── */}
-      <div className="card overflow-hidden no-print">
+      <div className="card overflow-x-auto no-print">
         <table className="w-full">
           <thead>
             <tr className="border-b border-white/5">

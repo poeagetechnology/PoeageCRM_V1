@@ -1,41 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  Line, PieChart, Pie, Cell, AreaChart, Area,
+  PieChart, Pie, Cell, AreaChart, Area,
 } from 'recharts'
 import { Download, Users, Briefcase, DollarSign } from 'lucide-react'
 import { Button, LoadingSpinner, StatCard } from '@/components/ui'
 import { clientsService, projectsService, tasksService, employeesService } from '@/services/firestoreService'
+import { LoadError } from '@/components/LoadError'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { useLoader } from '@/hooks/useLoader'
+import { access } from '@/lib/access'
+import { compactMoney, loadMoney, taskVelocity } from '@/lib/analytics'
 import { formatCurrency } from '@/lib/utils'
 
 const COLORS = ['#3b82f6', '#10b981', '#a78bfa', '#f59e0b', '#ef4444', '#06b6d4']
-
-const monthlyRevenue = [
-  { month: 'Oct', revenue: 63000, target: 60000 },
-  { month: 'Nov', revenue: 58000, target: 62000 },
-  { month: 'Dec', revenue: 71000, target: 65000 },
-  { month: 'Jan', revenue: 67000, target: 68000 },
-  { month: 'Feb', revenue: 74000, target: 70000 },
-  { month: 'Mar', revenue: 81000, target: 75000 },
-]
-
-const deptData = [
-  { dept: 'Engineering', headcount: 14, utilization: 87 },
-  { dept: 'Design', headcount: 5, utilization: 72 },
-  { dept: 'Marketing', headcount: 4, utilization: 65 },
-  { dept: 'Finance', headcount: 3, utilization: 80 },
-  { dept: 'HR', headcount: 2, utilization: 55 },
-  { dept: 'Ops', headcount: 3, utilization: 91 },
-]
-
-const taskTrend = [
-  { week: 'W1', created: 18, completed: 14 },
-  { week: 'W2', created: 22, completed: 19 },
-  { week: 'W3', created: 15, completed: 21 },
-  { week: 'W4', created: 28, completed: 24 },
-  { week: 'W5', created: 20, completed: 26 },
-  { week: 'W6', created: 17, completed: 18 },
-]
 
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null
@@ -44,8 +22,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
       <p className="text-white/60 mb-1.5">{label}</p>
       {payload.map((p: any) => (
         <p key={p.name} style={{ color: p.color }} className="font-medium">
-          {p.name}: {typeof p.value === 'number' && p.value > 1000 ? formatCurrency(p.value) : p.value}
-          {p.name === 'utilization' ? '%' : ''}
+          {p.name}: {p.name === 'Revenue' || p.name === 'Expenses' ? formatCurrency(p.value) : p.value}
         </p>
       ))}
     </div>
@@ -53,33 +30,41 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 }
 
 export function ReportsPage() {
-  const [loading, setLoading] = useState(true)
+  const role = useAuthStore(s => s.user?.role)
   const [stats, setStats] = useState({ clients: 0, projects: 0, tasks: 0, employees: 0, totalBudget: 0 })
   const [projectStatusData, setProjectStatusData] = useState<{ name: string; value: number }[]>([])
+  const [velocity, setVelocity] = useState<{ week: string; created: number; completed: number }[]>([])
+  const [deptData, setDeptData] = useState<{ dept: string; headcount: number }[]>([])
+  const [money, setMoney] = useState<{ month: string; revenue: number; expenses: number }[] | null>(null)
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const [clients, projects, tasks, employees] = await Promise.all([
-          clientsService.getAll(),
-          projectsService.getAll(),
-          tasksService.getAll(),
-          employeesService.getAll(),
-        ])
-        const totalBudget = projects.reduce((s, p) => s + (p.budget || 0), 0)
-        setStats({ clients: clients.length, projects: projects.length, tasks: tasks.length, employees: employees.length, totalBudget })
+  const { loading, error, reload } = useLoader(async () => {
+    const [clients, projects, tasks, employees, byMonth] = await Promise.all([
+      clientsService.getAll(),
+      projectsService.getAll(),
+      tasksService.getAll(),
+      // Sales users cannot read the employee directory.
+      access.isSales(role) ? Promise.resolve([]) : employeesService.getAll(),
+      loadMoney(role),
+    ])
+    const current = employees.filter(e => e.status !== 'inactive')
+    const totalBudget = projects.reduce((s, p) => s + (p.budget || 0), 0)
+    setStats({ clients: clients.length, projects: projects.filter(p => p.status === 'active').length, tasks: tasks.length, employees: current.length, totalBudget })
 
-        const statusCounts = projects.reduce((acc, p) => {
-          acc[p.status] = (acc[p.status] || 0) + 1
-          return acc
-        }, {} as Record<string, number>)
-        setProjectStatusData(Object.entries(statusCounts).map(([name, value]) => ({ name, value })))
-      } finally {
-        setLoading(false)
-      }
-    }
-    load()
-  }, [])
+    const statusCounts = projects.reduce((acc, p) => {
+      acc[p.status] = (acc[p.status] || 0) + 1
+      return acc
+    }, {} as Record<string, number>)
+    setProjectStatusData(Object.entries(statusCounts).map(([name, value]) => ({ name, value })))
+
+    const departments = current.reduce((acc, e) => {
+      const dept = e.department || 'other'
+      acc[dept] = (acc[dept] || 0) + 1
+      return acc
+    }, {} as Record<string, number>)
+    setDeptData(Object.entries(departments).map(([dept, headcount]) => ({ dept: dept === 'hr' ? 'HR' : dept[0].toUpperCase() + dept.slice(1), headcount })).sort((a, b) => b.headcount - a.headcount))
+    setVelocity(taskVelocity(tasks))
+    setMoney(byMonth)
+  })
 
   if (loading) return <LoadingSpinner />
 
@@ -90,46 +75,48 @@ export function ReportsPage() {
           <h1 className="page-title">Reports</h1>
           <p className="text-white/40 text-sm mt-0.5">Business intelligence & analytics</p>
         </div>
-        <Button variant="secondary" icon={<Download size={15} />}>Export PDF</Button>
+        <Button variant="secondary" className="no-print" icon={<Download size={15} />} onClick={() => window.print()}>Export PDF</Button>
       </div>
+
+      <LoadError message={error} onRetry={reload} />
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard title="Total Clients" value={stats.clients} icon={<Users size={18} />} color="text-brand-400" />
         <StatCard title="Active Projects" value={stats.projects} icon={<Briefcase size={18} />} color="text-accent-400" />
         <StatCard title="Total Budget" value={formatCurrency(stats.totalBudget)} icon={<DollarSign size={18} />} color="text-success" />
-        <StatCard title="Team Size" value={stats.employees} icon={<Users size={18} />} color="text-warning" />
+        {!access.isSales(role) && <StatCard title="Team Size" value={stats.employees} icon={<Users size={18} />} color="text-warning" />}
       </div>
 
       {/* Revenue Chart */}
-      <div className="card p-6">
+      {money && <div className="card p-6">
         <div className="flex items-center justify-between mb-5">
           <div>
-            <h2 className="font-semibold text-white">Revenue vs Target</h2>
-            <p className="text-xs text-white/30 mt-0.5">Last 6 months performance</p>
+            <h2 className="font-semibold text-white">Revenue vs Expenses</h2>
+            <p className="text-xs text-white/30 mt-0.5">Paid invoices and paid payroll, last 6 months</p>
           </div>
           <div className="flex items-center gap-4 text-xs text-white/40">
             <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-brand-400" />Revenue</span>
-            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-white/20" />Target</span>
+            <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-danger/60" />Expenses</span>
           </div>
         </div>
         <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={monthlyRevenue} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
+          <AreaChart data={money} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
             <defs>
               <linearGradient id="gRev" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2} />
                 <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-            <XAxis dataKey="month" tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => `$${v / 1000}k`} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-soft)" />
+            <XAxis dataKey="month" tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={compactMoney} />
             <Tooltip content={<CustomTooltip />} />
             <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#3b82f6" strokeWidth={2} fill="url(#gRev)" />
-            <Line type="monotone" dataKey="target" name="Target" stroke="rgba(255,255,255,0.2)" strokeWidth={1.5} strokeDasharray="4 3" dot={false} />
+            <Area type="monotone" dataKey="expenses" name="Expenses" stroke="#ef4444" strokeWidth={2} fill="transparent" />
           </AreaChart>
         </ResponsiveContainer>
-      </div>
+      </div>}
 
       {/* Middle Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -164,12 +151,12 @@ export function ReportsPage() {
         {/* Task Trends */}
         <div className="card p-5 lg:col-span-2">
           <h2 className="font-semibold text-white mb-1">Task Velocity</h2>
-          <p className="text-xs text-white/30 mb-4">Created vs Completed per week</p>
+          <p className="text-xs text-white/30 mb-4">Tasks created and completed, by 7-day period</p>
           <ResponsiveContainer width="100%" height={190}>
-            <BarChart data={taskTrend} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
-              <XAxis dataKey="week" tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} axisLine={false} tickLine={false} />
+            <BarChart data={velocity} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-soft)" />
+              <XAxis dataKey="week" tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} />
+              <YAxis allowDecimals={false} tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} />
               <Tooltip content={<CustomTooltip />} />
               <Bar dataKey="created" name="Created" fill="rgba(59,130,246,0.6)" radius={[3, 3, 0, 0]} />
               <Bar dataKey="completed" name="Completed" fill="rgba(16,185,129,0.6)" radius={[3, 3, 0, 0]} />
@@ -178,29 +165,22 @@ export function ReportsPage() {
         </div>
       </div>
 
-      {/* Team Utilization */}
-      <div className="card p-6">
-        <h2 className="font-semibold text-white mb-1">Team Utilization by Department</h2>
-        <p className="text-xs text-white/30 mb-5">Percentage of capacity used</p>
-        <ResponsiveContainer width="100%" height={200}>
-          <BarChart data={deptData} layout="vertical" margin={{ top: 0, right: 20, bottom: 0, left: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" horizontal={false} />
-            <XAxis type="number" domain={[0, 100]} tick={{ fill: 'rgba(255,255,255,0.3)', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => `${v}%`} />
-            <YAxis dataKey="dept" type="category" tick={{ fill: 'rgba(255,255,255,0.4)', fontSize: 11 }} axisLine={false} tickLine={false} width={70} />
-            <Tooltip content={<CustomTooltip />} />
-            <Bar dataKey="utilization" name="utilization" radius={[0, 4, 4, 0]}>
-              {deptData.map((d, i) => (
-                <Cell key={i} fill={d.utilization >= 85 ? '#10b981' : d.utilization >= 70 ? '#3b82f6' : '#f59e0b'} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-        <div className="flex items-center gap-6 mt-4 text-xs text-white/40">
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-success" />≥85% optimal</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-brand-400" />70–84% good</span>
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-warning" />&lt;70% low</span>
-        </div>
-      </div>
+      {/* Headcount */}
+      {!access.isSales(role) && <div className="card p-6">
+        <h2 className="font-semibold text-white mb-1">Team by Department</h2>
+        <p className="text-xs text-white/30 mb-5">Current employees</p>
+        {deptData.length === 0 ? <p className="text-sm text-white/30 text-center py-8">No employees yet</p> : (
+          <ResponsiveContainer width="100%" height={Math.max(120, deptData.length * 36)}>
+            <BarChart data={deptData} layout="vertical" margin={{ top: 0, right: 20, bottom: 0, left: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-soft)" horizontal={false} />
+              <XAxis type="number" allowDecimals={false} tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} />
+              <YAxis dataKey="dept" type="category" tick={{ fill: 'var(--soft-text)', fontSize: 11 }} axisLine={false} tickLine={false} width={90} />
+              <Tooltip content={<CustomTooltip />} />
+              <Bar dataKey="headcount" name="Employees" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </div>}
     </div>
   )
 }

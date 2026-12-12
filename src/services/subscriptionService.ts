@@ -13,6 +13,7 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/hooks/useAuthStore";
+import { addDays, localDate } from "@/lib/dates";
 import type { Client, ClientSubscription, Invoice, PlanChangeRequest, Workspace, WorkspaceInvite } from "@/types";
 
 function getWorkspaceId() {
@@ -111,7 +112,6 @@ export const subscriptionService = {
     const nextBillingDate = new Date(`${subscription.nextBillingDate}T00:00:00`);
     if (Number.isNaN(nextBillingDate.getTime())) throw new Error("The next billing date is invalid.");
 
-    const dateToString = (date: Date) => date.toISOString().slice(0, 10);
     const invoiceNumber = `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
     const invoice: Omit<Invoice, "id" | "createdAt" | "updatedAt"> = {
       invoiceNumber,
@@ -120,8 +120,8 @@ export const subscriptionService = {
       clientEmail: client.email,
       clientAddress: client.address || "",
       status: "draft",
-      issueDate: dateToString(new Date()),
-      dueDate: dateToString(new Date(nextBillingDate.getTime() + 14 * 86400000)),
+      issueDate: localDate(),
+      dueDate: localDate(addDays(nextBillingDate, 14)),
       lineItems: [{
         id: invoiceRef.id,
         description: `${subscription.name} — ${subscription.interval} service`,
@@ -158,7 +158,7 @@ export const subscriptionService = {
         updatedAt: serverTimestamp(),
       });
       transaction.update(subscriptionRef, {
-        nextBillingDate: dateToString(next),
+        nextBillingDate: localDate(next),
         updatedAt: serverTimestamp(),
       });
     });

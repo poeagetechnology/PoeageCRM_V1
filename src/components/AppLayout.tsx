@@ -7,10 +7,10 @@ export function AppLayout() {
   const { isDark, toggleTheme } = useTheme()
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="app-shell flex h-screen overflow-hidden">
       <Sidebar />
       <main className="flex-1 overflow-y-auto bg-app p-6">
-        <header className="mb-6 flex items-center justify-end">
+        <header className="no-print mb-6 flex items-center justify-end">
           <button
             type="button"
             onClick={toggleTheme}

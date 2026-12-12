@@ -21,7 +21,8 @@ interface SignUpInvite {
 
 const INVITABLE_ROLES: UserRole[] = ["project_manager", "team_lead", "sales_user", "developer", "hr", "finance"];
 const PENDING_INVITE_KEY = "poeagecrm-pending-invite";
-const ACCOUNT_SETUP_KEY = "poeagecrm-account-setup";
+// In memory only, so a tab closed during sign-up cannot leave the app waiting forever.
+let accountSetupInProgress = false;
 
 export const authService = {
   async sendPasswordReset(email: string) {
@@ -79,12 +80,12 @@ export const authService = {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    localStorage.setItem(ACCOUNT_SETUP_KEY, "true");
+    accountSetupInProgress = true;
     let cred: UserCredential;
     try {
       cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
     } catch (e) {
-      localStorage.removeItem(ACCOUNT_SETUP_KEY);
+      accountSetupInProgress = false;
       if (invitation) localStorage.removeItem(PENDING_INVITE_KEY);
       throw e;
     }
@@ -104,7 +105,7 @@ export const authService = {
       if (auth.currentUser?.uid === cred.user.uid) await signOut(auth);
       throw e;
     } finally {
-      localStorage.removeItem(ACCOUNT_SETUP_KEY);
+      accountSetupInProgress = false;
     }
   },
 
@@ -118,13 +119,19 @@ export const authService = {
     const firebaseUser = auth.currentUser;
     const pendingInvite = localStorage.getItem(PENDING_INVITE_KEY);
     if (pendingInvite) {
-      if (!firebaseUser?.emailVerified) throw new Error("Verify your invited email address before joining the workspace.");
-      const invitation = JSON.parse(pendingInvite) as SignUpInvite;
-      if (!invitation.workspaceId || !invitation.inviteId) {
-        localStorage.removeItem(PENDING_INVITE_KEY);
-        throw new Error("The saved workspace invitation is invalid.");
+      try {
+        if (!firebaseUser?.emailVerified) throw new Error("Verify your invited email address before joining the workspace.");
+        const invitation = JSON.parse(pendingInvite) as SignUpInvite;
+        if (!invitation.workspaceId || !invitation.inviteId) {
+          localStorage.removeItem(PENDING_INVITE_KEY);
+          throw new Error("The saved workspace invitation is invalid.");
+        }
+        return await this.acceptInvitation(uid, invitation);
+      } catch (e) {
+        // An account that already has a workspace must not be locked out by an invitation it cannot use.
+        if (!profile?.workspaceId) throw e;
+        if (firebaseUser?.emailVerified) localStorage.removeItem(PENDING_INVITE_KEY);
       }
-      return this.acceptInvitation(uid, invitation);
     }
     if (profile?.workspaceId) {
       if (profile.workspaceId === uid) {
@@ -133,12 +140,11 @@ export const authService = {
       }
       return profile as User;
     }
-    if (localStorage.getItem(ACCOUNT_SETUP_KEY)) return null;
     return null;
   },
 
   isAccountSetupInProgress() {
-    return localStorage.getItem(ACCOUNT_SETUP_KEY) === "true";
+    return accountSetupInProgress;
   },
 
   async acceptInvitation(uid: string, invitation: SignUpInvite): Promise<User> {

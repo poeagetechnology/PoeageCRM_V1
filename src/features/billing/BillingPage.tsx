@@ -9,6 +9,11 @@ import { useToast } from '@/hooks/useToast'
 import { clientsService, invoicesService } from '@/services/firestoreService'
 import type { Client, Invoice, InvoiceLineItem, InvoiceStatus } from '@/types'
 import { downloadElementAsPdf } from '@/utils/downloadPdf'
+import { PrintPortal, afterRender, printAfterRender } from '@/components/PrintPortal'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { useWorkspaceName } from '@/hooks/useWorkspaceName'
+import { access } from '@/lib/access'
+import { addDays, localDate } from '@/lib/dates'
 
 const STATUS_META: Record<InvoiceStatus, { cls: string; icon: React.ReactNode; label: string }> = {
   draft:   { cls: 'bg-white/10 text-white/50',        icon: <FileText size={11} />,    label: 'Draft' },
@@ -32,7 +37,7 @@ function calcTotals(inv: Invoice) {
 const fmt = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
 // ─── Printable Invoice ────────────────────────────────────
-function PrintableInvoice({ inv }: { inv: Invoice }) {
+function PrintableInvoice({ inv, company }: { inv: Invoice; company: string }) {
   const { subtotal, discount, tax, total } = calcTotals(inv)
   return (
     <div style={{ fontFamily: 'Arial,sans-serif', padding: '40px 48px', maxWidth: 760, margin: '0 auto', color: '#111' }}>
@@ -40,9 +45,7 @@ function PrintableInvoice({ inv }: { inv: Invoice }) {
       <div style={{ background: 'linear-gradient(135deg,#1e3a8a,#3b82f6)', borderRadius: 12, padding: '24px 32px', color: '#fff', marginBottom: 32 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: -0.5 }}>PoeageCRM</div>
-            <div style={{ fontSize: 11, opacity: 0.8, marginTop: 4 }}>123 Tech Park, Bengaluru 560001</div>
-            <div style={{ fontSize: 11, opacity: 0.8 }}>billing@poeagecrm.com · +91 98765 00000</div>
+            <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: -0.5 }}>{company}</div>
           </div>
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: 26, fontWeight: 700 }}>INVOICE</div>
@@ -119,7 +122,7 @@ function PrintableInvoice({ inv }: { inv: Invoice }) {
       )}
 
       <div style={{ paddingTop: 20, borderTop: '1px solid #e2e8f0', textAlign: 'center', fontSize: 11, color: '#9ca3af' }}>
-        Payment Terms: Net 14 days · Bank: HDFC Bank · Account: 1234 5678 90 · IFSC: HDFC0001234
+        Payment is due by {inv.dueDate || 'the date agreed'}.
       </div>
     </div>
   )
@@ -141,8 +144,8 @@ function makeBlank(): Invoice {
     invoiceNumber: `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`,
     clientId: '', client: '', clientEmail: '', clientAddress: '',
     status: 'draft',
-    issueDate: new Date().toISOString().split('T')[0],
-    dueDate: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
+    issueDate: localDate(),
+    dueDate: localDate(addDays(new Date(), 14)),
     lineItems: [{ id: '1', description: '', quantity: 1, rate: 0 }],
     taxPct: 18, discountPct: 0, notes: '',
     createdAt: new Date().toISOString(),
@@ -172,7 +175,7 @@ function InvoiceBuilder({ open, initial, clients, saving, onClose, onSave }: Bui
 
   return (
     <Modal open={open} onClose={onClose} title={initial ? 'Edit Invoice' : 'New Invoice'} size="xl">
-      <div className="flex flex-col gap-4 max-h-[75vh] overflow-y-auto pr-1">
+      <div className="flex flex-col gap-4">
         {/* Client details */}
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1">
@@ -310,12 +313,14 @@ export function BillingPage() {
   const [printInv, setPrintInv] = useState<Invoice | null>(null)
   const [filterStatus, setFilterStatus] = useState<InvoiceStatus | ''>('')
   const [filterClient, setFilterClient] = useState('')
+  const company = useWorkspaceName()
+  const isSales = access.isSales(useAuthStore(s => s.user?.role))
   const { success, info, error } = useToast()
   const errorToast = useRef(error)
   errorToast.current = error
 
   const load = useCallback(async () => {
-    setLoading(true)
+    if (isSales) { setLoading(false); return }
     try {
       const [invoiceRows, clientRows] = await Promise.all([
         invoicesService.getAll(),
@@ -328,18 +333,18 @@ export function BillingPage() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isSales])
 
   useEffect(() => { void load() }, [load])
 
   const getEffectiveStatus = (invoice: Invoice): InvoiceStatus =>
-    invoice.status === 'sent' && invoice.dueDate < new Date().toISOString().slice(0, 10)
+    invoice.status === 'sent' && invoice.dueDate && invoice.dueDate < localDate()
       ? 'overdue'
       : invoice.status
 
   const filtered = invoices.filter(i => {
     if (filterStatus && getEffectiveStatus(i) !== filterStatus) return false
-    if (filterClient && !i.client.toLowerCase().includes(filterClient.toLowerCase())) return false
+    if (filterClient && !(i.client || '').toLowerCase().includes(filterClient.toLowerCase())) return false
     return true
   })
 
@@ -433,13 +438,12 @@ export function BillingPage() {
 
   const handlePrint = (inv: Invoice) => {
     setPrintInv({ ...inv, status: getEffectiveStatus(inv) })
-    setTimeout(() => window.print(), 200)
+    printAfterRender()
   }
 
   const handleDownload = async (inv: Invoice) => {
     setPrintInv({ ...inv, status: getEffectiveStatus(inv) })
-    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
-    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
+    await afterRender()
     try {
       await downloadElementAsPdf(
         'invoice-download',
@@ -452,22 +456,15 @@ export function BillingPage() {
     }
   }
 
+  if (isSales) return <p className="text-center text-sm text-white/40 py-20">Invoices are not available for your role.</p>
+
   return (
     <div className="flex flex-col gap-6 animate-in">
-      {/* Print CSS */}
-      <style>{`
-        @media print {
-          .no-print { display: none !important; }
-          .print-only { display: block !important; }
-          @page { margin: 15mm; }
-        }
-        .print-only { display: none; }
-      `}</style>
-
-      {/* Printable invoice — hidden on screen, shown when printing */}
-      <div id="invoice-download" className="print-only fixed left-[-10000px] top-0 w-[760px] bg-white z-[9999]">
-        {printInv && <PrintableInvoice inv={printInv} />}
-      </div>
+      {printInv && (
+        <PrintPortal id="invoice-download" width={760}>
+          <PrintableInvoice inv={printInv} company={company} />
+        </PrintPortal>
+      )}
 
       {/* ── Page header ─────────────────────────────── */}
       <div className="page-header no-print">
@@ -513,7 +510,7 @@ export function BillingPage() {
       </div>
 
       {/* ── Invoice table ─────────────────────────────── */}
-      <div className="card overflow-hidden no-print">
+      <div className="card overflow-x-auto no-print">
         <table className="w-full">
           <thead>
             <tr className="border-b border-white/5">

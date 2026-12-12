@@ -1,93 +1,75 @@
-import { useEffect, useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { ArrowLeft, Briefcase, Calendar, DollarSign, Plus, Pencil, Trash2 } from 'lucide-react'
-import { projectsService, tasksService } from '@/services/firestoreService'
-import { Button, Badge, LoadingSpinner, ProgressBar, Table, Modal, Input, Select, Textarea, ConfirmDialog } from '@/components/ui'
-import { formatDate, formatCurrency, statusLabels } from '@/lib/utils'
-import type { Project, Task } from '@/types'
-import { useForm } from 'react-hook-form'
-
-const TASK_STATUS_OPTIONS = ['todo', 'in_progress', 'review', 'done'].map(v => ({ value: v, label: statusLabels[v] }))
-const PRIORITY_OPTIONS = ['low', 'medium', 'high', 'critical'].map(v => ({ value: v, label: statusLabels[v] }))
-const TASK_TYPE_OPTIONS = ['development', 'design', 'content', 'qa', 'meeting', 'other'].map(v => ({ value: v, label: v.charAt(0).toUpperCase() + v.slice(1) }))
-
-type TaskForm = Omit<Task, 'id' | 'createdAt' | 'updatedAt' | 'projectId' | 'projectName'>
+import { ArrowLeft, Briefcase, Calendar, IndianRupee, Plus, Pencil, Trash2 } from 'lucide-react'
+import { projectsService, tasksService, clientsService } from '@/services/firestoreService'
+import { chatService } from '@/services/chatService'
+import { Button, Badge, LoadingSpinner, ProgressBar, Table, ConfirmDialog } from '@/components/ui'
+import { LoadError } from '@/components/LoadError'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { useLoader } from '@/hooks/useLoader'
+import { useToast } from '@/hooks/useToast'
+import { access } from '@/lib/access'
+import { errorMessage } from '@/lib/errors'
+import { formatDate, formatCurrency } from '@/lib/utils'
+import type { Project, Task, Client } from '@/types'
+import { TaskBoard, BOARD_COLUMNS } from '@/features/tasks/TaskBoard'
+import { TaskModal, type Person } from '@/features/tasks/TaskModal'
+import { useTaskActions } from '@/features/tasks/useTaskActions'
+import { ProjectForm, type ProjectFormData } from './ProjectForm'
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const canEdit = access.writeCrm(useAuthStore((s) => s.user?.role))
   const [project, setProject] = useState<Project | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
-  const [loading, setLoading] = useState(true)
-  const [taskModal, setTaskModal] = useState(false)
-  const [editingTask, setEditingTask] = useState<Task | null>(null)
-  const [deleteTask, setDeleteTask] = useState<Task | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [clients, setClients] = useState<Client[]>([])
+  const [people, setPeople] = useState<Person[]>([])
   const [activeTab, setActiveTab] = useState<'tasks' | 'overview' | 'kanban'>('overview')
+  const [editOpen, setEditOpen] = useState(false)
+  const [savingProject, setSavingProject] = useState(false)
+  const { success, error: showError } = useToast()
 
-  const { register, handleSubmit, reset } = useForm<TaskForm>()
-
-  const load = async () => {
+  const { loading, error, reload } = useLoader(async () => {
     if (!id) return
-    setLoading(true)
+    const [p, t, c, members] = await Promise.all([
+      projectsService.getById(id),
+      tasksService.getAll([tasksService.where('projectId', '==', id)]),
+      clientsService.getAll(),
+      chatService.getWorkspaceMembers(),
+    ])
+    setProject(p)
+    setTasks(t)
+    setClients(c)
+    setPeople(members)
+  })
+  const actions = useTaskActions(setTasks, reload)
+
+  useEffect(() => { void reload() }, [id, reload])
+
+  const saveProject = async (data: ProjectFormData) => {
+    if (!project) return
+    setSavingProject(true)
     try {
-      const [p, t] = await Promise.all([
-        projectsService.getById(id),
-        tasksService.getAll([tasksService.where('projectId', '==', id)]),
-      ])
-      setProject(p)
-      setTasks(t)
+      await projectsService.update(project.id, data)
+      setEditOpen(false)
+      success('Project saved')
+      await reload()
+    } catch (e) {
+      showError('Could not save the project', errorMessage(e))
     } finally {
-      setLoading(false)
-    }
-  }
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load() }, [id])
-
-  const openTaskModal = (task?: Task) => {
-    setEditingTask(task || null)
-    reset(task ? task : { status: 'todo', priority: 'medium', type: 'development', estimatedHours: 0, spentHours: 0 })
-    setTaskModal(true)
-  }
-
-  const onTaskSubmit = async (data: TaskForm) => {
-    if (!id || !project) return
-    setSaving(true)
-    try {
-      if (editingTask) {
-        await tasksService.update(editingTask.id, data)
-      } else {
-        await tasksService.create({ ...data, projectId: id, projectName: project.title })
-      }
-      setTaskModal(false)
-      load()
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleDeleteTask = async () => {
-    if (!deleteTask) return
-    setSaving(true)
-    try {
-      await tasksService.delete(deleteTask.id)
-      setDeleteTask(null)
-      load()
-    } finally {
-      setSaving(false)
+      setSavingProject(false)
     }
   }
 
   if (loading) return <LoadingSpinner />
+  if (error) return <LoadError message={error} onRetry={reload} />
   if (!project) return <div className="text-white/40 text-center py-20">Project not found</div>
 
   const byStatus = (status: Task['status']) => tasks.filter(t => t.status === status)
-  const statusCols: { key: Task['status']; label: string; color: string }[] = [
-    { key: 'todo', label: 'To Do', color: 'border-white/10' },
-    { key: 'in_progress', label: 'In Progress', color: 'border-brand-500/30' },
-    { key: 'review', label: 'Review', color: 'border-accent-400/30' },
-    { key: 'done', label: 'Done', color: 'border-success/30' },
-  ]
+  const clientName = clients.find(c => c.id === project.clientId)?.name ?? project.clientName
+  const openTaskModal = (task?: Task, status?: Task['status']) =>
+    actions.setModal({ task: task ?? null, initial: status ? { status } : undefined })
+  const done = byStatus('done').length
 
   return (
     <div className="flex flex-col gap-6 animate-in">
@@ -95,28 +77,30 @@ export function ProjectDetailPage() {
         <Link to="/projects" className="inline-flex items-center gap-1.5 text-sm text-white/40 hover:text-white transition-colors mb-4">
           <ArrowLeft size={14} /> Back to Projects
         </Link>
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-xl bg-accent-400/10 flex items-center justify-center border border-accent-400/20">
               <Briefcase size={24} className="text-accent-400" />
             </div>
             <div>
               <h1 className="page-title">{project.title}</h1>
-              <p className="text-white/40 text-sm">{project.clientName || 'No client assigned'}</p>
+              <p className="text-white/40 text-sm">
+                {clientName || 'No client assigned'}{project.projectManagerName ? ` · Managed by ${project.projectManagerName}` : ''}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <Badge status={project.priority} />
             <Badge status={project.status} />
+            {canEdit && <Button size="sm" variant="secondary" icon={<Pencil size={12} />} onClick={() => setEditOpen(true)}>Edit Project</Button>}
           </div>
         </div>
       </div>
 
-      {/* Stats Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { label: 'Budget', value: formatCurrency(project.budget), icon: <DollarSign size={15} /> },
-          { label: 'Spent', value: formatCurrency(project.spent), icon: <DollarSign size={15} /> },
+          { label: 'Budget', value: formatCurrency(project.budget), icon: <IndianRupee size={15} /> },
+          { label: 'Spent', value: formatCurrency(project.spent), icon: <IndianRupee size={15} /> },
           { label: 'Start Date', value: formatDate(project.startDate), icon: <Calendar size={15} /> },
           { label: 'Deadline', value: formatDate(project.endDate), icon: <Calendar size={15} /> },
         ].map(s => (
@@ -127,20 +111,18 @@ export function ProjectDetailPage() {
         ))}
       </div>
 
-      {/* Progress */}
       <div className="card p-5">
         <div className="flex items-center justify-between mb-2">
           <span className="text-sm font-medium text-white">Overall Progress</span>
-          <span className="text-sm font-bold text-white">{project.progress}%</span>
+          <span className="text-sm font-bold text-white">{project.progress || 0}%</span>
         </div>
         <ProgressBar value={project.progress} className="h-2" />
         <div className="flex justify-between mt-2 text-xs text-white/30">
-          <span>{tasks.filter(t => t.status === 'done').length} of {tasks.length} tasks completed</span>
-          <span>{tasks.filter(t => t.status === 'in_progress').length} in progress</span>
+          <span>{done} of {tasks.length} tasks completed</span>
+          <span>{byStatus('in_progress').length} in progress</span>
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="flex gap-1 border-b border-white/5">
         {(['overview', 'tasks', 'kanban'] as const).map(tab => (
           <button key={tab} onClick={() => setActiveTab(tab)}
@@ -148,17 +130,19 @@ export function ProjectDetailPage() {
             {tab}
           </button>
         ))}
-        <div className="ml-auto pb-1">
-          <Button size="sm" icon={<Plus size={13} />} onClick={() => openTaskModal()}>Add Task</Button>
-        </div>
+        {canEdit && (
+          <div className="ml-auto pb-1">
+            <Button size="sm" icon={<Plus size={13} />} onClick={() => openTaskModal()}>Add Task</Button>
+          </div>
+        )}
       </div>
 
       {activeTab === 'overview' && (
         <div className="card p-6">
           <h3 className="font-semibold text-white mb-3">Description</h3>
-          <p className="text-white/50 text-sm">{project.description || 'No description provided.'}</p>
-          <div className="mt-4 grid grid-cols-3 gap-4">
-            {statusCols.map(col => (
+          <p className="text-white/50 text-sm whitespace-pre-wrap">{project.description || 'No description provided.'}</p>
+          <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+            {BOARD_COLUMNS.map(col => (
               <div key={col.key} className="text-center p-3 bg-white/5 rounded-lg">
                 <div className="text-xl font-bold text-white">{byStatus(col.key).length}</div>
                 <div className="text-xs text-white/40 mt-0.5">{col.label}</div>
@@ -173,7 +157,7 @@ export function ProjectDetailPage() {
           {tasks.length === 0 ? (
             <div className="py-12 text-center text-white/30 text-sm">No tasks yet. Add the first one!</div>
           ) : (
-            <Table headers={['Task', 'Status', 'Priority', 'Type', 'Assignee', 'Due Date', 'Hours', 'Actions']}>
+            <Table headers={['Task', 'Status', 'Priority', 'Type', 'Assignee', 'Due Date', 'Hours', ...(canEdit ? ['Actions'] : [])]}>
               {tasks.map(t => (
                 <tr key={t.id} className="table-row">
                   <td className="td font-medium text-white max-w-xs truncate">{t.title}</td>
@@ -182,13 +166,15 @@ export function ProjectDetailPage() {
                   <td className="td text-white/50 text-xs capitalize">{t.type}</td>
                   <td className="td text-white/50 text-xs">{t.assigneeName || '—'}</td>
                   <td className="td text-white/40 text-xs">{formatDate(t.dueDate)}</td>
-                  <td className="td text-xs text-white/50">{t.spentHours}h / {t.estimatedHours}h</td>
-                  <td className="td">
-                    <div className="flex gap-1">
-                      <button onClick={() => openTaskModal(t)} className="p-1.5 hover:bg-white/10 rounded text-white/30 hover:text-white transition-colors"><Pencil size={12} /></button>
-                      <button onClick={() => setDeleteTask(t)} className="p-1.5 hover:bg-danger/10 rounded text-white/30 hover:text-danger transition-colors"><Trash2 size={12} /></button>
-                    </div>
-                  </td>
+                  <td className="td text-xs text-white/50">{t.spentHours || 0}h / {t.estimatedHours || 0}h</td>
+                  {canEdit && (
+                    <td className="td">
+                      <div className="flex gap-1">
+                        <button onClick={() => openTaskModal(t)} title="Edit" className="p-1.5 hover:bg-white/10 rounded text-white/30 hover:text-white transition-colors"><Pencil size={12} /></button>
+                        <button onClick={() => actions.setDeleteTarget(t)} title="Delete" className="p-1.5 hover:bg-danger/10 rounded text-white/30 hover:text-danger transition-colors"><Trash2 size={12} /></button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
             </Table>
@@ -197,61 +183,19 @@ export function ProjectDetailPage() {
       )}
 
       {activeTab === 'kanban' && (
-        <div className="grid grid-cols-4 gap-4">
-          {statusCols.map(col => (
-            <div key={col.key} className={`flex flex-col gap-2 p-3 bg-white/[0.02] rounded-xl border ${col.color}`}>
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-semibold text-white/60 uppercase tracking-wider">{col.label}</span>
-                <span className="text-xs bg-white/10 text-white/40 rounded-full px-2 py-0.5">{byStatus(col.key).length}</span>
-              </div>
-              {byStatus(col.key).map(task => (
-                <div key={task.id} className="card p-3 hover:border-white/10 transition-all cursor-pointer" onClick={() => openTaskModal(task)}>
-                  <div className="text-sm font-medium text-white/80 mb-2 line-clamp-2">{task.title}</div>
-                  <div className="flex items-center justify-between">
-                    <Badge status={task.priority} />
-                    {task.dueDate && <span className="text-xs text-white/30">{formatDate(task.dueDate)}</span>}
-                  </div>
-                  {task.estimatedHours > 0 && (
-                    <div className="mt-2">
-                      <ProgressBar value={(task.spentHours / task.estimatedHours) * 100} />
-                    </div>
-                  )}
-                </div>
-              ))}
-              <button onClick={() => openTaskModal()} className="w-full p-2 rounded-lg border border-dashed border-white/10 text-white/20 hover:text-white/40 hover:border-white/20 text-xs transition-colors">
-                + Add task
-              </button>
-            </div>
-          ))}
-        </div>
+        <TaskBoard tasks={tasks} canEdit={canEdit} onMove={actions.move} onEdit={(t) => openTaskModal(t)}
+          onDelete={actions.setDeleteTarget} onAdd={(status) => openTaskModal(undefined, status)} />
       )}
 
-      {/* Task Modal */}
-      <Modal open={taskModal} onClose={() => setTaskModal(false)} title={editingTask ? 'Edit Task' : 'New Task'} size="lg">
-        <form onSubmit={handleSubmit(onTaskSubmit)} className="grid grid-cols-2 gap-4">
-          <div className="col-span-2">
-            <Input label="Task Title" placeholder="Implement login page" {...register('title', { required: true })} />
-          </div>
-          <div className="col-span-2">
-            <Textarea label="Description" placeholder="Task details…" {...register('description')} />
-          </div>
-          <Select label="Status" options={TASK_STATUS_OPTIONS} {...register('status')} />
-          <Select label="Priority" options={PRIORITY_OPTIONS} {...register('priority')} />
-          <Select label="Type" options={TASK_TYPE_OPTIONS} {...register('type')} />
-          <Input label="Assignee" placeholder="Team member name" {...register('assigneeName')} />
-          <Input label="Start Date" type="date" {...register('startDate')} />
-          <Input label="Due Date" type="date" {...register('dueDate')} />
-          <Input label="Estimated Hours" type="number" min="0" {...register('estimatedHours', { valueAsNumber: true })} />
-          <Input label="Spent Hours" type="number" min="0" {...register('spentHours', { valueAsNumber: true })} />
-          <div className="col-span-2 flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setTaskModal(false)}>Cancel</Button>
-            <Button type="submit" loading={saving}>{editingTask ? 'Save' : 'Create Task'}</Button>
-          </div>
-        </form>
-      </Modal>
+      <TaskModal open={actions.modal !== null} task={actions.modal?.task ?? null} initial={actions.modal?.initial}
+        people={people} saving={actions.saving} onClose={() => actions.setModal(null)}
+        onSave={(data) => void actions.save({ ...data, projectId: project.id, projectName: project.title })} />
 
-      <ConfirmDialog open={!!deleteTask} onClose={() => setDeleteTask(null)} onConfirm={handleDeleteTask}
-        title="Delete Task" message={`Delete task "${deleteTask?.title}"?`} loading={saving} />
+      <ProjectForm open={editOpen} project={project} clients={clients} people={people} saving={savingProject}
+        onClose={() => setEditOpen(false)} onSave={(data) => void saveProject(data)} />
+
+      <ConfirmDialog open={!!actions.deleteTarget} onClose={() => actions.setDeleteTarget(null)} onConfirm={actions.remove}
+        title="Delete Task" message={`Delete task "${actions.deleteTarget?.title}"?`} loading={actions.saving} />
     </div>
   )
 }

@@ -4,21 +4,16 @@ import { cn } from '@/lib/utils'
 import { Modal } from '@/components/ui'
 import { Link } from 'react-router-dom'
 import { useApi } from '@/features/leads/shared'
+import { LoadError } from '@/components/LoadError'
+import { useLoader } from '@/hooks/useLoader'
+import { useToast } from '@/hooks/useToast'
+import { calendarService } from '@/services/firestoreService'
+import { addDays, localDate } from '@/lib/dates'
+import { errorMessage } from '@/lib/errors'
+import type { CalendarEvent, EventType } from '@/types'
 
 // ─── Types ───────────────────────────────────────────────
-type EventType = 'meeting' | 'deadline' | 'follow-up' | 'review'
-
-interface CalEvent {
-  id: string
-  title: string
-  type: EventType
-  date: string   // YYYY-MM-DD
-  time: string   // HH:MM
-  client: string
-  assignee: string
-  notes: string
-  color: string
-}
+type CalEvent = Omit<CalendarEvent, 'createdAt' | 'updatedAt'> & { color: string }
 
 const EVENT_COLORS: Record<EventType, string> = {
   meeting:     '#3b82f6',
@@ -40,9 +35,6 @@ const MONTHS = [
   'July','August','September','October','November','December',
 ]
 
-// Local calendar date (toISOString would shift the day for timezones ahead of UTC).
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-
 interface EventForm {
   title: string; type: EventType; date: string; time: string
   client: string; assignee: string; notes: string
@@ -54,12 +46,15 @@ type FilterType = EventType | ''
 export function CalendarPage() {
   const [view, setView] = useState<'month' | 'week'>('month')
   const [currentDate, setCurrentDate] = useState(new Date())
-  const [localEvents, setEvents] = useState<CalEvent[]>([])
+  const [saved, setSaved] = useState<CalendarEvent[]>([])
+  const [saving, setSaving] = useState(false)
+  const { error: showError } = useToast()
+  const { error: loadError, reload } = useLoader(async () => setSaved(await calendarService.getAll()))
   // Pending lead follow-ups are shown read-only. Their only completion state lives on the lead.
   const leadFollowUps = useApi<{ items: any[] }>(['calendar-follow-ups'], '/follow-ups', { pageSize: 100 })
   const pad = (n: number) => String(n).padStart(2, '0')
   const events: CalEvent[] = [
-    ...localEvents,
+    ...saved.map((e): CalEvent => ({ ...e, time: e.time || '10:00', color: EVENT_COLORS[e.type] ?? EVENT_COLORS.meeting })),
     ...(leadFollowUps.data?.items ?? []).map((f): CalEvent => {
       const due = new Date(f.dueAt)
       return {
@@ -84,7 +79,7 @@ export function CalendarPage() {
   const firstDay      = new Date(year, month, 1).getDay()
   const daysInMonth   = new Date(year, month + 1, 0).getDate()
   const totalCells    = Math.ceil((firstDay + daysInMonth) / 7) * 7
-  const todayStr      = ymd(new Date())
+  const todayStr      = localDate(new Date())
 
   const cellDate = (idx: number): string | null => {
     const day = idx - firstDay + 1
@@ -104,14 +99,17 @@ export function CalendarPage() {
       const dd = new Date(start); dd.setDate(start.getDate() + i); return dd
     })
   }
-  const HOURS = Array.from({ length: 13 }, (_, i) => i + 8)
+  // 8am to 8pm, widened when an event falls outside it.
+  const weekDays = getWeekDates().map(localDate)
+  const weekHours = events.filter(e => weekDays.includes(e.date)).map(e => parseInt(e.time, 10))
+  const firstHour = Math.min(8, ...weekHours)
+  const HOURS = Array.from({ length: Math.max(20, ...weekHours) - firstHour + 1 }, (_, i) => i + firstHour)
+  const hourLabel = (hr: number) => `${hr % 12 || 12}${hr < 12 ? 'am' : 'pm'}`
 
   // ── Upcoming (next 7 days) ────────────────────────────
+  const weekAhead = localDate(addDays(new Date(), 7))
   const upcoming = events
-    .filter(e => {
-      const diff = (new Date(e.date).getTime() - Date.now()) / 86400000
-      return diff >= -0.5 && diff <= 7
-    })
+    .filter(e => e.date >= todayStr && e.date <= weekAhead)
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
     .slice(0, 8)
 
@@ -127,22 +125,36 @@ export function CalendarPage() {
     setModalOpen(true)
   }
 
-  const saveEvent = () => {
-    if (!form.title.trim() || !form.date) return
-    const ev: CalEvent = {
-      id: editingId ?? Date.now().toString(),
-      ...form,
-      color: EVENT_COLORS[form.type],
+  const saveEvent = async () => {
+    if (!form.title.trim() || !form.date || saving) return
+    setSaving(true)
+    try {
+      const data = { ...form, title: form.title.trim(), time: form.time || '10:00' }
+      if (editingId) await calendarService.update(editingId, data)
+      else await calendarService.create(data)
+      setModalOpen(false)
+      setEditingId(null)
+      await reload()
+    } catch (e) {
+      showError('Event not saved', errorMessage(e))
+    } finally {
+      setSaving(false)
     }
-    setEvents(p => editingId ? p.map(e => e.id === editingId ? ev : e) : [...p, ev])
-    setModalOpen(false)
-    setEditingId(null)
   }
 
-  const deleteEvent = (id: string) => { setEvents(p => p.filter(e => e.id !== id)); setSelectedEvent(null) }
+  const deleteEvent = async (id: string) => {
+    setSelectedEvent(null)
+    try {
+      await calendarService.delete(id)
+      await reload()
+    } catch (e) {
+      showError('Event not deleted', errorMessage(e))
+    }
+  }
 
-  const navMonth = (dir: number) => { const d = new Date(currentDate); d.setMonth(month + dir); setCurrentDate(d) }
-  const navWeek  = (dir: number) => { const d = new Date(currentDate); d.setDate(d.getDate() + dir * 7); setCurrentDate(d) }
+  // Start from the 1st, so that 31 January plus a month is February and not March.
+  const navMonth = (dir: number) => setCurrentDate(new Date(year, month + dir, 1))
+  const navWeek  = (dir: number) => setCurrentDate(addDays(currentDate, dir * 7))
 
   const weekLabel = () => {
     const wk = getWeekDates()
@@ -196,7 +208,9 @@ export function CalendarPage() {
         </div>
       </div>
 
-      <div className="flex gap-4">
+      <LoadError message={loadError} onRetry={reload} />
+
+      <div className="flex gap-4 flex-col lg:flex-row">
         {/* ── Main Calendar ─────────────────────────── */}
         <div className="flex-1 card overflow-hidden min-w-0">
           {/* Navigation bar */}
@@ -274,7 +288,7 @@ export function CalendarPage() {
                 {/* Week header */}
                 <div className="sticky top-0 z-10 bg-surface-800 border-b border-white/5" />
                 {getWeekDates().map((d, i) => {
-                  const isToday = ymd(d) === todayStr
+                  const isToday = localDate(d) === todayStr
                   return (
                     <div key={i} className="sticky top-0 z-10 bg-surface-800 text-center py-3 border-b border-l border-white/5">
                       <div className="text-[10px] text-white/30 uppercase tracking-wider">{WEEKDAYS_SHORT[d.getDay()]}</div>
@@ -289,11 +303,11 @@ export function CalendarPage() {
                 {/* Hour slots */}
                 {HOURS.map(hr => (
                   <Fragment key={hr}>
-                    <div className="text-[10px] text-white/25 text-right pr-2.5 pt-2 border-b border-white/[0.04] h-14 shrink-0 select-none">
-                      {hr < 12 ? `${hr}am` : hr === 12 ? '12pm' : `${hr - 12}pm`}
+                    <div className="text-[10px] text-white/25 text-right pr-2.5 pt-2 border-b border-white/[0.04] min-h-14 shrink-0 select-none">
+                      {hourLabel(hr)}
                     </div>
                     {getWeekDates().map((d, di) => {
-                      const dateStr = ymd(d)
+                      const dateStr = localDate(d)
                       const hourEvs = events.filter(e =>
                         e.date === dateStr &&
                         parseInt(e.time.split(':')[0]) === hr &&
@@ -302,11 +316,11 @@ export function CalendarPage() {
                       return (
                         <div key={`${hr}-${di}`}
                           onClick={() => openAdd(dateStr)}
-                          className="border-b border-l border-white/[0.04] h-14 p-0.5 cursor-pointer hover:bg-white/[0.015] transition-colors relative">
+                          className="border-b border-l border-white/[0.04] min-h-14 min-w-0 p-0.5 flex flex-col gap-0.5 cursor-pointer hover:bg-white/[0.015] transition-colors">
                           {hourEvs.map(ev => (
                             <div key={ev.id}
                               onClick={e => { e.stopPropagation(); setSelectedEvent(ev) }}
-                              className="text-[10px] px-1.5 py-0.5 rounded truncate cursor-pointer absolute inset-x-0.5 top-0.5 hover:brightness-125 transition-all font-medium"
+                              className="text-[10px] px-1.5 py-0.5 rounded truncate cursor-pointer hover:brightness-125 transition-all font-medium"
                               style={{ backgroundColor: ev.color + '28', color: ev.color, border: `1px solid ${ev.color}35` }}>
                               {ev.time} {ev.title}
                             </div>
@@ -322,7 +336,7 @@ export function CalendarPage() {
         </div>
 
         {/* ── Right sidebar ─────────────────────────── */}
-        <div className="w-64 shrink-0 flex flex-col gap-3">
+        <div className="w-full lg:w-64 shrink-0 flex flex-col gap-3">
           {/* Upcoming events */}
           <div className="card p-4">
             <h3 className="text-sm font-semibold text-white mb-3 flex items-center gap-2">
@@ -402,7 +416,7 @@ export function CalendarPage() {
                 <>
                   <button onClick={() => { openEdit(selectedEvent); setSelectedEvent(null) }}
                     className="flex-1 btn-secondary text-xs justify-center">Edit</button>
-                  <button onClick={() => deleteEvent(selectedEvent.id)}
+                  <button onClick={() => void deleteEvent(selectedEvent.id)}
                     className="btn-danger text-xs">Delete</button>
                 </>
               )}
@@ -449,7 +463,7 @@ export function CalendarPage() {
           </div>
           <div className="flex justify-end gap-2 pt-1">
             <button onClick={() => setModalOpen(false)} className="btn-secondary">Cancel</button>
-            <button onClick={saveEvent} disabled={!form.title.trim() || !form.date}
+            <button onClick={() => void saveEvent()} disabled={saving || !form.title.trim() || !form.date}
               className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed">
               {editingId ? 'Save Changes' : 'Add Event'}
             </button>

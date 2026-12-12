@@ -1,381 +1,376 @@
-import { useState } from 'react'
-import { Clock, LogIn, LogOut, Printer, CheckCircle, XCircle, AlertTriangle, MinusCircle, Settings } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { Modal } from '@/components/ui'
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Clock, LogIn, LogOut, Printer, Download, CheckCircle, XCircle, AlertTriangle, MinusCircle, Settings, Lock } from 'lucide-react'
+import { cn, formatCurrency } from '@/lib/utils'
+import { Modal, LoadingSpinner, EmptyState, Button } from '@/components/ui'
+import { PrintPortal, printAfterRender, afterRender } from '@/components/PrintPortal'
 import { useToast } from '@/hooks/useToast'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { useWorkspaceName } from '@/hooks/useWorkspaceName'
+import { employeesService, payrollService } from '@/services/firestoreService'
+import { attendanceService, type Person } from '@/services/attendanceService'
+import { chatService } from '@/services/chatService'
+import { hrService } from '@/services/hrService'
+import { access } from '@/lib/access'
+import { addDays, localDate, localMonth, localTime, parseDate } from '@/lib/dates'
+import { calculateSalary, dayStatus, recordsFor, DEFAULT_HR_SETTINGS, type DayStatus, type HrSettings, type SalaryResult } from '@/lib/salary'
+import { errorMessage } from '@/lib/errors'
+import { downloadElementAsPdf } from '@/utils/downloadPdf'
+import { SalarySlip, periodName, slipFileName, type SlipData } from './SalarySlip'
+import type { AttendanceRecord, Employee } from '@/types'
 
-// ─── Types ───────────────────────────────────────────────
-type AttStatus = 'present' | 'absent' | 'late' | 'half-day'
-
-interface Employee {
-  id: string
-  name: string
-  role: string
-  department: string
-  monthlySalary: number
-  phone: string
+const STATUS_ICON: Record<DayStatus, React.ReactNode> = {
+  present: <CheckCircle size={14} className="text-green-400 mx-auto" />,
+  absent: <XCircle size={14} className="text-red-400 mx-auto" />,
+  late: <AlertTriangle size={14} className="text-yellow-400 mx-auto" />,
+  'half-day': <MinusCircle size={14} className="text-blue-400 mx-auto" />,
 }
 
-interface PunchRecord {
-  employeeId: string
-  date: string   // YYYY-MM-DD
-  punchIn?: string  // HH:MM
-  punchOut?: string
-  status: AttStatus
-  hoursWorked: number
-}
+const initialsOf = (name: string) => name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()
 
-interface DeductionConfig {
-  lateDeductionPerInstance: number
-  absenceDeductionPerDay: number
-}
-
-const EMPLOYEES: Employee[] = []
-
-const LATE_THRESHOLD = '09:30'
-
-const STATUS_ICON: Record<AttStatus, React.ReactNode> = {
-  present:  <CheckCircle  size={14} className="text-green-400" />,
-  absent:   <XCircle      size={14} className="text-red-400" />,
-  late:     <AlertTriangle size={14} className="text-yellow-400" />,
-  'half-day': <MinusCircle size={14} className="text-blue-400" />,
-}
-
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const STATUS_LABEL: Record<AttStatus, string> = { present: 'Present', absent: 'Absent', late: 'Late', 'half-day': 'Half Day' }
-
-// ─── Salary Slip Print ────────────────────────────────────
-function SalarySlip({ emp, records, bonus, config, month, year }: {
-  emp: Employee; records: PunchRecord[]; bonus: number; config: DeductionConfig; month: number; year: number
-}) {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const workingDays = records.filter(r => r.employeeId === emp.id).length
-  const totalDays = new Date(year, month + 1, 0).getDate()
-  const weekends = Array.from({ length: totalDays }, (_, i) => {
-    const d = new Date(year, month, i + 1).getDay()
-    return d === 0 || d === 6
-  }).filter(Boolean).length
-  const totalWorkingDays = totalDays - weekends
-
-  const empRecs = records.filter(r => r.employeeId === emp.id)
-  const presentDays = empRecs.filter(r => r.status === 'present' || r.status === 'late').length
-  const halfDays = empRecs.filter(r => r.status === 'half-day').length
-  const absentDays = empRecs.filter(r => r.status === 'absent').length
-  const lateDays = empRecs.filter(r => r.status === 'late').length
-
-  const earnedSalary = Math.round((emp.monthlySalary / totalWorkingDays) * (presentDays + halfDays * 0.5))
-  const lateDeduction = lateDays * config.lateDeductionPerInstance
-  const absenceDeduction = absentDays * config.absenceDeductionPerDay
-  const totalDeductions = lateDeduction + absenceDeduction
-  const netPay = earnedSalary - totalDeductions + bonus
-
-  const monthName = new Date(year, month).toLocaleString('default', { month: 'long' })
-
-  return (
-    <div id="salary-slip-print" style={{ display: 'none' }} className="print-only">
-      <div style={{ maxWidth: 700, margin: '0 auto', padding: '40px 48px', fontFamily: 'Arial, sans-serif', color: '#111' }}>
-        {/* Header */}
-        <div style={{ background: 'linear-gradient(135deg,#1e3a8a,#3b82f6)', borderRadius: 10, padding: '20px 28px', color: '#fff', marginBottom: 28 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ fontSize: 20, fontWeight: 700 }}>PoeageCRM</div>
-              <div style={{ fontSize: 11, opacity: 0.75, marginTop: 2 }}>123 Tech Park, Bengaluru 560001</div>
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: 16, fontWeight: 700 }}>SALARY SLIP</div>
-              <div style={{ fontSize: 12, opacity: 0.8 }}>{monthName} {year}</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Employee Info */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 24, padding: '16px 0', borderBottom: '1px solid #e5e7eb' }}>
-          {[
-            ['Employee Name', emp.name], ['Employee ID', emp.id.toUpperCase()],
-            ['Designation', emp.role], ['Department', emp.department],
-            ['Pay Period', `${monthName} ${year}`], ['Payment Mode', 'Bank Transfer'],
-          ].map(([l, v]) => (
-            <div key={l}>
-              <div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: 1 }}>{l}</div>
-              <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{v}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Attendance Summary */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 24 }}>
-          {[
-            ['Working Days', totalWorkingDays], ['Days Present', presentDays],
-            ['Days Absent', absentDays], ['Late Arrivals', lateDays],
-          ].map(([l, v]) => (
-            <div key={l} style={{ background: '#f9fafb', borderRadius: 8, padding: '12px 14px', textAlign: 'center' }}>
-              <div style={{ fontSize: 20, fontWeight: 700, color: '#1e3a8a' }}>{v}</div>
-              <div style={{ fontSize: 10, color: '#6b7280', marginTop: 2 }}>{l}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Earnings & Deductions */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 24 }}>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#1e3a8a', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Earnings</div>
-            {[
-              ['Basic Salary', `₹${emp.monthlySalary.toLocaleString('en-IN')}`],
-              ['Earned Salary', `₹${earnedSalary.toLocaleString('en-IN')}`],
-              ...(bonus > 0 ? [['Bonus', `₹${bonus.toLocaleString('en-IN')}`]] : []),
-            ].map(([l, v]) => (
-              <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: 13, borderBottom: '1px solid #f3f4f6' }}>
-                <span style={{ color: '#4b5563' }}>{l}</span><span style={{ fontWeight: 600 }}>{v}</span>
-              </div>
-            ))}
-          </div>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#dc2626', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 10 }}>Deductions</div>
-            {[
-              [`Late Arrivals (${lateDays}×₹${config.lateDeductionPerInstance})`, `−₹${lateDeduction.toLocaleString('en-IN')}`],
-              [`Absence (${absentDays}×₹${config.absenceDeductionPerDay})`, `−₹${absenceDeduction.toLocaleString('en-IN')}`],
-            ].map(([l, v]) => (
-              <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', fontSize: 13, borderBottom: '1px solid #f3f4f6' }}>
-                <span style={{ color: '#4b5563' }}>{l}</span><span style={{ fontWeight: 600, color: '#dc2626' }}>{v}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Net Pay */}
-        <div style={{ background: '#1e3a8a', borderRadius: 10, padding: '16px 24px', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 28 }}>
-          <div style={{ fontSize: 14, opacity: 0.85 }}>Net Pay</div>
-          <div style={{ fontSize: 26, fontWeight: 700 }}>₹{netPay.toLocaleString('en-IN')}</div>
-        </div>
-
-        {/* Signature */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 20, borderTop: '1px solid #e5e7eb' }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ width: 140, borderTop: '1.5px solid #374151', paddingTop: 6 }}>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>Vignesh K</div>
-              <div style={{ fontSize: 10, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 1 }}>Director, PoeageCRM</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ─── Main Page ────────────────────────────────────────────
 export function AttendancePayrollPage() {
+  const role = useAuthStore((s) => s.user?.role)
+  if (!access.viewSalaries(role)) {
+    return (
+      <EmptyState
+        icon={<Lock size={32} />}
+        title="Restricted to HR, finance and admins"
+        message="Record your own working day on the Punch In/Out page."
+        action={<Link to="/punch-in-out" className="btn-primary">Go to Punch In/Out</Link>}
+      />
+    )
+  }
+  return <HrPanel />
+}
+
+function HrPanel() {
+  const role = useAuthStore((s) => s.user?.role)
+  const canEdit = access.manageAttendance(role)
+  const canWritePayroll = access.writePayroll(role)
+  const canEditRules = access.viewSalaries(role)
+  const company = useWorkspaceName()
+  const { success, error: showError, info } = useToast()
+
   const [view, setView] = useState<'attendance' | 'payroll'>('attendance')
-  const [records, setRecords] = useState<PunchRecord[]>([])
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const [punchingEmp, setPunchingEmp] = useState<string | null>(null)
-  const [config, setConfig] = useState<DeductionConfig>({ lateDeductionPerInstance: 500, absenceDeductionPerDay: 1500 })
+  const [month, setMonth] = useState(localMonth())
+  const [employees, setEmployees] = useState<Employee[]>([])
+  const [memberUids, setMemberUids] = useState<Record<string, string>>({})
+  const [records, setRecords] = useState<AttendanceRecord[]>([])
+  const [settings, setSettings] = useState<HrSettings>(DEFAULT_HR_SETTINGS)
   const [bonuses, setBonuses] = useState<Record<string, number>>({})
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [busy, setBusy] = useState('')
   const [configOpen, setConfigOpen] = useState(false)
-  const [slipEmp, setSlipEmp] = useState<Employee | null>(null)
-  const { success } = useToast()
+  const [configDraft, setConfigDraft] = useState<HrSettings>(DEFAULT_HR_SETTINGS)
+  const [slip, setSlip] = useState<SlipData | null>(null)
 
   const today = new Date()
-  const todayStr = today.toISOString().split('T')[0]
-  const month = today.getMonth()
-  const year = today.getFullYear()
+  const todayStr = localDate(today)
+  const weekDates = Array.from({ length: 7 }, (_, i) => localDate(addDays(today, i - today.getDay())))
 
-  const getTodayRecord = (empId: string) => records.find(r => r.employeeId === empId && r.date === todayStr)
-
-  const punchIn = (empId: string) => {
+  const loadRecords = useCallback(async () => {
     const now = new Date()
-    const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`
-    const isLate = timeStr > LATE_THRESHOLD
-    const existing = getTodayRecord(empId)
-    if (existing) return
-    const newRec: PunchRecord = {
-      employeeId: empId, date: todayStr,
-      punchIn: timeStr, status: isLate ? 'late' : 'present', hoursWorked: 0,
+    const weekStart = localDate(addDays(now, -now.getDay()))
+    const weekEnd = localDate(addDays(now, 6 - now.getDay()))
+    // The chosen month plus the current week, which may fall outside it.
+    const [monthly, weekly] = await Promise.all([
+      attendanceService.getAttendanceByDateRange(`${month}-01`, `${month}-31`),
+      attendanceService.getAttendanceByDateRange(weekStart, weekEnd),
+    ])
+    setRecords([...new Map([...monthly, ...weekly].map((r) => [r.id, r])).values()])
+  }, [month])
+
+  const load = useCallback(async () => {
+    setLoadError('')
+    try {
+      const [staff, members] = await Promise.all([
+        employeesService.getAll(),
+        chatService.getWorkspaceMembers(),
+        loadRecords(),
+      ])
+      setEmployees(staff.filter((e) => e.status !== 'inactive'))
+      setMemberUids(Object.fromEntries(members.filter((m) => m.email).map((m) => [m.email.toLowerCase(), m.uid])))
+    } catch (e) {
+      setLoadError(errorMessage(e))
     }
-    setRecords(p => [...p, newRec])
-    success(`Punched in${isLate ? ' (Late)' : ''}`, `${EMPLOYEES.find(e => e.id === empId)?.name} at ${timeStr}`)
+    // Rules and bonuses fall back to the defaults if they cannot be read.
+    try {
+      const [saved, amounts] = await Promise.all([hrService.getSettings(), hrService.getBonuses(month)])
+      setSettings(saved)
+      setBonuses(amounts)
+    } catch (e) {
+      setSettings(DEFAULT_HR_SETTINGS)
+      setBonuses({})
+      showError('Deduction rules and bonuses could not be loaded', errorMessage(e))
+    } finally {
+      setLoading(false)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month, loadRecords])
+
+  useEffect(() => { void load() }, [load])
+
+  const uidOf = (emp: Employee) => memberUids[(emp.email || '').toLowerCase()]
+  const personFor = (emp: Employee): Person => ({
+    userId: uidOf(emp) ?? `employee:${emp.id}`,
+    userName: emp.name,
+    userEmail: emp.email || '',
+    employeeId: emp.id,
+  })
+  const daysOf = (emp: Employee) => recordsFor(emp, records, uidOf(emp))
+  const salaryOf = (emp: Employee): SalaryResult => calculateSalary(emp, daysOf(emp), month, settings, bonuses[emp.id] || 0)
+
+  const act = async (key: string, action: () => Promise<unknown>, done: string) => {
+    setBusy(key)
+    try {
+      await action()
+      await loadRecords()
+      success(done)
+    } catch (e) {
+      showError('Could not save attendance', errorMessage(e))
+    } finally {
+      setBusy('')
+    }
   }
 
-  const punchOut = (empId: string) => {
-    const now = new Date()
-    const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`
-    setRecords(p => p.map(r => {
-      if (r.employeeId !== empId || r.date !== todayStr || !r.punchIn) return r
-      const [inH, inM] = r.punchIn.split(':').map(Number)
-      const [outH, outM] = timeStr.split(':').map(Number)
-      const hours = (outH * 60 + outM - inH * 60 - inM) / 60
-      return { ...r, punchOut: timeStr, hoursWorked: Math.max(0, hours) }
-    }))
-    success('Punched out', `${EMPLOYEES.find(e => e.id === empId)?.name} at ${timeStr}`)
+  const punchIn = (emp: Employee) =>
+    act(emp.id, () => attendanceService.punchIn(personFor(emp)), `${emp.name} punched in at ${localTime(new Date())}`)
+  const punchOut = (emp: Employee, record: AttendanceRecord) =>
+    act(emp.id, () => attendanceService.punchOut(record.userId, record.id), `${emp.name} punched out at ${localTime(new Date())}`)
+  const markAbsent = (emp: Employee, date: string) => {
+    if (!window.confirm(`Mark ${emp.name} absent on ${parseDate(date).toDateString()}?`)) return
+    void act(emp.id, () => attendanceService.markAbsent(personFor(emp), date), `${emp.name} marked absent`)
   }
 
-  // Month grid helpers
-  const totalDays = new Date(year, month + 1, 0).getDate()
-  const totalWorkingDays = Array.from({ length: totalDays }, (_, i) => {
-    const d = new Date(year, month, i + 1).getDay()
-    return d !== 0 && d !== 6
-  }).filter(Boolean).length
+  const saveBonus = async (emp: Employee) => {
+    try {
+      await hrService.saveBonus(month, emp.id, bonuses[emp.id] || 0)
+    } catch (e) {
+      showError('Could not save the bonus', errorMessage(e))
+    }
+  }
 
-  const getEmpStats = (empId: string) => {
-    const empRecs = records.filter(r => r.employeeId === empId)
+  const saveConfig = async () => {
+    setBusy('config')
+    try {
+      await hrService.saveSettings(configDraft)
+      setSettings(configDraft)
+      setConfigOpen(false)
+      success('Deduction rules saved')
+    } catch (e) {
+      showError('Could not save the rules', errorMessage(e))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const sendToPayroll = async (list: Employee[]) => {
+    setBusy('payroll')
+    try {
+      const existing = await payrollService.getAll()
+      let saved = 0
+      let skipped = 0
+      for (const emp of list) {
+        const s = salaryOf(emp)
+        const current = existing.find((r) => r.employeeId === emp.id && r.period === month)
+        // Approved and paid records are final.
+        if (current && (current.status === 'approved' || current.status === 'paid')) { skipped++; continue }
+        const data = {
+          employeeId: emp.id, employeeName: emp.name, period: month,
+          baseSalary: s.earned, allowances: 0, deductions: s.lateDeduction + s.absenceDeduction,
+          overtimeHours: 0, overtimePay: 0, incentives: s.bonus, tax: 0, netPay: s.net,
+        }
+        if (current) await payrollService.update(current.id, data)
+        else await payrollService.create({ ...data, status: 'draft' })
+        saved++
+      }
+      success(`${saved} payroll record(s) saved for ${periodName(month)}`)
+      if (skipped) info(`${skipped} approved or paid record(s) left unchanged`)
+    } catch (e) {
+      showError('Could not save to payroll', errorMessage(e))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const slipFor = (emp: Employee): SlipData => {
+    const s = salaryOf(emp)
     return {
-      present: empRecs.filter(r => r.status === 'present').length,
-      absent: empRecs.filter(r => r.status === 'absent').length,
-      late: empRecs.filter(r => r.status === 'late').length,
-      halfDay: empRecs.filter(r => r.status === 'half-day').length,
+      employeeName: emp.name, employeeId: emp.id, designation: emp.role, department: emp.department, period: month,
+      attendance: [['Working Days', s.workingDays], ['Days Present', s.present + s.late], ['Half Days', s.halfDay], ['Days Absent', s.absent], ['Late Arrivals', s.late]],
+      earnings: [['Monthly Salary', s.base], ['Earned Salary', s.earned], ...(s.bonus > 0 ? [['Bonus', s.bonus] as [string, number]] : [])],
+      deductions: [
+        [`Late Arrivals (${s.late} × ${formatCurrency(settings.lateDeduction)})`, s.lateDeduction],
+        [`Absence (${s.absent} × ${formatCurrency(settings.absenceDeduction)})`, s.absenceDeduction],
+      ],
+      // Earnings less deductions, never below zero.
+      netPay: s.net,
     }
-  }
-
-  const calcNetPay = (emp: Employee) => {
-    const stats = getEmpStats(emp.id)
-    const earned = Math.round((emp.monthlySalary / totalWorkingDays) * (stats.present + stats.late + stats.halfDay * 0.5))
-    const deductions = stats.late * config.lateDeductionPerInstance + stats.absent * config.absenceDeductionPerDay
-    const bonus = bonuses[emp.id] || 0
-    return Math.max(0, earned - deductions + bonus)
   }
 
   const printSlip = (emp: Employee) => {
-    setSlipEmp(emp)
-    setTimeout(() => window.print(), 200)
+    setSlip(slipFor(emp))
+    printAfterRender()
   }
 
-  // Weekly attendance grid (current week)
-  const weekStart = new Date(today)
-  weekStart.setDate(today.getDate() - today.getDay())
-  const weekDates = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(weekStart)
-    d.setDate(weekStart.getDate() + i)
-    return d.toISOString().split('T')[0]
-  })
+  const downloadSlip = async (emp: Employee) => {
+    const data = slipFor(emp)
+    setSlip(data)
+    await afterRender()
+    try {
+      await downloadElementAsPdf('salary-slip', slipFileName(data))
+    } catch (e) {
+      showError('Unable to download the salary slip', errorMessage(e))
+    }
+  }
+
+  if (loading) return <LoadingSpinner />
+
+  const salaries = employees.map((emp) => ({ emp, s: salaryOf(emp) }))
 
   return (
     <div className="flex flex-col gap-6 animate-in">
-      <style>{`
-        @media print {
-          .no-print { display: none !important; }
-          #salary-slip-print { display: block !important; }
-          @page { margin: 15mm; }
-        }
-      `}</style>
+      {slip && <PrintPortal id="salary-slip" width={720}><SalarySlip data={slip} company={company} /></PrintPortal>}
 
-      {slipEmp && <SalarySlip emp={slipEmp} records={records} bonus={bonuses[slipEmp.id] || 0} config={config} month={month} year={year} />}
-
-      <div className="page-header no-print">
+      <div className="page-header flex-wrap gap-3">
         <div>
           <h1 className="page-title">Attendance & Payroll</h1>
-          <p className="text-white/40 text-sm mt-0.5">{EMPLOYEES.length} employees · {new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
+          <p className="text-white/40 text-sm mt-0.5">{employees.length} employees · {periodName(month)}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setConfigOpen(true)} className="btn-secondary text-xs flex items-center gap-1.5">
-            <Settings size={13} /> Deduction Rules
-          </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <input type="month" aria-label="Month" className="input w-44" value={month} max={localMonth()}
+            onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          {canEditRules && (
+            <button onClick={() => { setConfigDraft(settings); setConfigOpen(true) }} className="btn-secondary text-xs">
+              <Settings size={13} /> Deduction Rules
+            </button>
+          )}
           <div className="flex bg-surface-800 border border-white/10 rounded-lg p-0.5">
-            <button onClick={() => setView('attendance')} className={cn('px-3 py-1.5 rounded text-xs font-medium transition-colors', view === 'attendance' ? 'bg-brand-500 text-white' : 'text-white/40 hover:text-white')}>Attendance</button>
-            <button onClick={() => setView('payroll')} className={cn('px-3 py-1.5 rounded text-xs font-medium transition-colors', view === 'payroll' ? 'bg-brand-500 text-white' : 'text-white/40 hover:text-white')}>Payroll</button>
+            {(['attendance', 'payroll'] as const).map((v) => (
+              <button key={v} onClick={() => setView(v)}
+                className={cn('px-3 py-1.5 rounded text-xs font-medium transition-colors capitalize', view === v ? 'bg-brand-500 text-white' : 'text-white/40 hover:text-white')}>
+                {v}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {view === 'attendance' ? (
+      {loadError && (
+        <div role="alert" className="card p-4 flex items-center justify-between gap-3 text-sm text-danger">
+          <span>Could not load: {loadError}</span>
+          <Button size="sm" variant="secondary" onClick={() => void load()}>Try again</Button>
+        </div>
+      )}
+
+      {employees.length === 0 ? (
+        <EmptyState icon={<Clock size={32} />} title="No employees yet"
+          message="Add your team on the Employees page to track attendance and salaries."
+          action={<Link to="/employees" className="btn-primary">Go to Employees</Link>} />
+      ) : view === 'attendance' ? (
         <>
-          {/* Today's Punch Panel */}
-          <div className="card p-5 no-print">
+          <div className="card p-5">
             <h2 className="font-semibold text-white mb-4 flex items-center gap-2">
               <Clock size={15} className="text-brand-400" /> Today — {today.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
-              {EMPLOYEES.map(emp => {
-                const rec = getTodayRecord(emp.id)
-                const isPunchedIn = rec && !rec.punchOut
-                const isPunchedOut = rec?.punchOut
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+              {employees.map((emp) => {
+                const rec = daysOf(emp).get(todayStr)
+                const isIn = rec?.status === 'punched_in'
+                const isOut = rec?.status === 'punched_out'
+                const absent = rec?.status === 'absent'
                 return (
                   <div key={emp.id} className="p-4 rounded-xl border border-white/5 flex flex-col gap-3">
                     <div className="flex items-center gap-2">
                       <div className="w-8 h-8 rounded-full bg-brand-500/20 flex items-center justify-center text-xs font-bold text-brand-400">
-                        {emp.name.split(' ').map(n => n[0]).join('')}
+                        {initialsOf(emp.name)}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs font-medium text-white/80 truncate">{emp.name}</div>
-                        <div className="text-[10px] text-white/40">{emp.role}</div>
+                        <div className="text-[10px] text-white/40 truncate">{emp.role || emp.department}</div>
                       </div>
                     </div>
-                    {rec ? (
-                      <div className="flex flex-col gap-1">
-                        {rec.status === 'late' && <span className="text-[10px] text-yellow-400">Late arrival</span>}
-                        <div className="text-[10px] text-white/40">In: <span className="text-white/70">{rec.punchIn}</span></div>
-                        {rec.punchOut && <div className="text-[10px] text-white/40">Out: <span className="text-white/70">{rec.punchOut}</span></div>}
-                        {rec.hoursWorked > 0 && <div className="text-[10px] text-white/40">Hours: <span className="text-green-400">{rec.hoursWorked.toFixed(1)}h</span></div>}
+                    {absent ? (
+                      <div className="text-[10px] text-red-400">Marked absent</div>
+                    ) : rec ? (
+                      <div className="flex flex-col gap-1 text-[10px] text-white/40">
+                        {dayStatus(rec, settings) === 'late' && <span className="text-yellow-400">Late arrival</span>}
+                        <div>In: <span className="text-white/70">{localTime(new Date(rec.punchInTime))}</span></div>
+                        {rec.punchOutTime && <div>Out: <span className="text-white/70">{localTime(new Date(rec.punchOutTime))}</span></div>}
+                        {rec.workingHours != null && <div>Hours: <span className="text-green-400">{rec.workingHours.toFixed(1)}h</span></div>}
                       </div>
                     ) : (
                       <div className="text-[10px] text-white/25">Not punched in</div>
                     )}
-                    <div className="flex gap-1">
-                      {!isPunchedIn && !isPunchedOut ? (
-                        <button onClick={() => punchIn(emp.id)} className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-green-500/15 hover:bg-green-500/25 text-green-400 rounded-lg text-[11px] font-medium transition-colors">
-                          <LogIn size={11} /> In
-                        </button>
-                      ) : isPunchedIn ? (
-                        <button onClick={() => punchOut(emp.id)} className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-red-500/15 hover:bg-red-500/25 text-red-400 rounded-lg text-[11px] font-medium transition-colors">
-                          <LogOut size={11} /> Out
-                        </button>
-                      ) : (
-                        <div className="flex-1 flex items-center justify-center text-[10px] text-green-400 gap-1">
-                          <CheckCircle size={10} /> Done
-                        </div>
-                      )}
-                    </div>
+                    {isOut ? (
+                      <div className="flex items-center justify-center text-[10px] text-green-400 gap-1"><CheckCircle size={10} /> Done</div>
+                    ) : canEdit && (
+                      <div className="flex gap-1">
+                        {isIn ? (
+                          <button disabled={busy === emp.id} onClick={() => void punchOut(emp, rec)} className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-red-500/15 hover:bg-red-500/25 text-red-400 rounded-lg text-[11px] font-medium disabled:opacity-40">
+                            <LogOut size={11} /> Out
+                          </button>
+                        ) : (
+                          <>
+                            <button disabled={busy === emp.id} onClick={() => void punchIn(emp)} className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-green-500/15 hover:bg-green-500/25 text-green-400 rounded-lg text-[11px] font-medium disabled:opacity-40">
+                              <LogIn size={11} /> In
+                            </button>
+                            {!absent && (
+                              <button disabled={busy === emp.id} onClick={() => markAbsent(emp, todayStr)} className="flex-1 flex items-center justify-center gap-1 py-1.5 bg-white/5 hover:bg-white/10 text-white/50 rounded-lg text-[11px] font-medium disabled:opacity-40">
+                                <XCircle size={11} /> Absent
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
             </div>
           </div>
 
-          {/* Weekly Attendance Grid */}
-          <div className="card overflow-hidden no-print">
+          <div className="card overflow-hidden">
             <div className="px-5 py-4 border-b border-white/5">
               <h2 className="font-semibold text-white text-sm">This Week's Attendance</h2>
+              {canEdit && <p className="text-xs text-white/30 mt-0.5">Select an empty past day to mark it absent.</p>}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-white/5">
                     <th className="th text-left">Employee</th>
-                    {weekDates.map(d => (
-                      <th key={d} className={cn('th text-center', d === todayStr && 'text-brand-400')}>
-                        {new Date(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                    {weekDates.map((d) => (
+                      <th key={d} className={cn('th text-center', d === todayStr && '!text-brand-400')}>
+                        {parseDate(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                       </th>
                     ))}
-                    <th className="th text-center">Summary</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {EMPLOYEES.map(emp => {
-                    const stats = getEmpStats(emp.id)
+                  {employees.map((emp) => {
+                    const days = daysOf(emp)
                     return (
                       <tr key={emp.id} className="table-row">
                         <td className="td">
                           <div className="font-medium text-white/80 text-sm">{emp.name}</div>
                           <div className="text-xs text-white/30">{emp.role}</div>
                         </td>
-                        {weekDates.map(d => {
-                          const rec = records.find(r => r.employeeId === emp.id && r.date === d)
-                          const isWeekend = new Date(d).getDay() === 0 || new Date(d).getDay() === 6
-                          const isFuture = d > todayStr
+                        {weekDates.map((d) => {
+                          const rec = days.get(d)
+                          const weekday = parseDate(d).getDay()
+                          const weekend = weekday === 0 || weekday === 6
                           return (
                             <td key={d} className="td text-center">
-                              {isWeekend ? <span className="text-[10px] text-white/15">—</span>
-                              : isFuture ? <span className="text-[10px] text-white/15">·</span>
-                              : rec ? STATUS_ICON[rec.status]
-                              : <XCircle size={14} className="text-red-400 mx-auto" />}
+                              {rec ? <span title={dayStatus(rec, settings)}>{STATUS_ICON[dayStatus(rec, settings)]}</span>
+                                : weekend ? <span className="text-white/15">—</span>
+                                  : d < todayStr && canEdit
+                                    ? <button onClick={() => markAbsent(emp, d)} title="Mark absent" className="w-6 h-6 rounded text-white/25 hover:bg-red-500/10 hover:text-red-400">–</button>
+                                    : <span className="text-white/15">·</span>}
                             </td>
                           )
                         })}
-                        <td className="td">
-                          <div className="flex items-center gap-2 text-xs justify-center flex-wrap">
-                            <span className="text-green-400">{stats.present}P</span>
-                            <span className="text-red-400">{stats.absent}A</span>
-                            <span className="text-yellow-400">{stats.late}L</span>
-                          </div>
-                        </td>
                       </tr>
                     )
                   })}
@@ -384,107 +379,103 @@ export function AttendancePayrollPage() {
             </div>
           </div>
 
-          {/* Monthly Stats */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 no-print">
-            {EMPLOYEES.map(emp => {
-              const stats = getEmpStats(emp.id)
-              return (
-                <div key={emp.id} className="card p-4">
-                  <div className="font-medium text-white/80 text-xs mb-3">{emp.name}</div>
-                  <div className="grid grid-cols-2 gap-1 text-[10px]">
-                    <div className="flex items-center gap-1 text-green-400"><CheckCircle size={9} />{stats.present} Present</div>
-                    <div className="flex items-center gap-1 text-red-400"><XCircle size={9} />{stats.absent} Absent</div>
-                    <div className="flex items-center gap-1 text-yellow-400"><AlertTriangle size={9} />{stats.late} Late</div>
-                    <div className="flex items-center gap-1 text-blue-400"><MinusCircle size={9} />{stats.halfDay} Half</div>
-                  </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+            {salaries.map(({ emp, s }) => (
+              <div key={emp.id} className="card p-4">
+                <div className="font-medium text-white/80 text-xs mb-3 truncate">{emp.name}</div>
+                <div className="grid grid-cols-2 gap-1 text-[10px]">
+                  <div className="flex items-center gap-1 text-green-400"><CheckCircle size={9} />{s.present} Present</div>
+                  <div className="flex items-center gap-1 text-red-400"><XCircle size={9} />{s.absent} Absent</div>
+                  <div className="flex items-center gap-1 text-yellow-400"><AlertTriangle size={9} />{s.late} Late</div>
+                  <div className="flex items-center gap-1 text-blue-400"><MinusCircle size={9} />{s.halfDay} Half</div>
                 </div>
-              )
-            })}
+              </div>
+            ))}
           </div>
         </>
       ) : (
-        /* Payroll View */
-        <div className="card overflow-hidden no-print">
-          <div className="px-5 py-4 border-b border-white/5">
-            <h2 className="font-semibold text-white text-sm">
-              Salary Calculations — {new Date(year, month).toLocaleString('default', { month: 'long', year: 'numeric' })}
-            </h2>
-            <p className="text-xs text-white/40 mt-1">
-              Deductions: Late −₹{config.lateDeductionPerInstance}/instance · Absent −₹{config.absenceDeductionPerDay}/day
-            </p>
+        <div className="card overflow-hidden">
+          <div className="px-5 py-4 border-b border-white/5 flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <h2 className="font-semibold text-white text-sm">Salary Calculations — {periodName(month)}</h2>
+              <p className="text-xs text-white/40 mt-1">
+                Deductions: Late −{formatCurrency(settings.lateDeduction)}/instance · Absent −{formatCurrency(settings.absenceDeduction)}/day
+              </p>
+            </div>
+            {canWritePayroll && (
+              <Button size="sm" loading={busy === 'payroll'} onClick={() => void sendToPayroll(employees)}>Save all to Payroll</Button>
+            )}
           </div>
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-white/5">
-                {['Employee', 'Base Salary', 'Earned', 'Late Ded.', 'Abs. Ded.', 'Bonus', 'Net Pay', 'Slip'].map(h => (
-                  <th key={h} className="th">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {EMPLOYEES.map(emp => {
-                const stats = getEmpStats(emp.id)
-                const earned = Math.round((emp.monthlySalary / totalWorkingDays) * (stats.present + stats.late + stats.halfDay * 0.5))
-                const lateDed = stats.late * config.lateDeductionPerInstance
-                const absDed = stats.absent * config.absenceDeductionPerDay
-                const bonus = bonuses[emp.id] || 0
-                const net = Math.max(0, earned - lateDed - absDed + bonus)
-                const fmt = (n: number) => `₹${n.toLocaleString('en-IN')}`
-
-                return (
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-white/5">
+                  {['Employee', 'Base Salary', 'Earned', 'Late Ded.', 'Abs. Ded.', 'Bonus', 'Net Pay', 'Slip'].map((h) => (
+                    <th key={h} className="th">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {salaries.map(({ emp, s }) => (
                   <tr key={emp.id} className="table-row">
                     <td className="td">
                       <div className="font-medium text-white/80">{emp.name}</div>
                       <div className="text-xs text-white/30">{emp.role}</div>
                     </td>
-                    <td className="td text-white/60">{fmt(emp.monthlySalary)}</td>
-                    <td className="td text-white/70 font-medium">{fmt(earned)}</td>
-                    <td className="td text-red-400 text-xs">{lateDed > 0 ? `−${fmt(lateDed)}` : '—'}</td>
-                    <td className="td text-red-400 text-xs">{absDed > 0 ? `−${fmt(absDed)}` : '—'}</td>
+                    <td className="td text-white/60">{s.base ? formatCurrency(s.base) : <Link to="/employees" className="text-warning text-xs">Set salary</Link>}</td>
+                    <td className="td text-white/70 font-medium">{formatCurrency(s.earned)}</td>
+                    <td className="td text-red-400 text-xs">{s.lateDeduction > 0 ? `−${formatCurrency(s.lateDeduction)}` : '—'}</td>
+                    <td className="td text-red-400 text-xs">{s.absenceDeduction > 0 ? `−${formatCurrency(s.absenceDeduction)}` : '—'}</td>
                     <td className="td">
-                      <input type="number" min={0} value={bonus || ''} placeholder="0"
-                        onChange={e => setBonuses(p => ({ ...p, [emp.id]: Number(e.target.value) }))}
-                        className="input w-24 text-xs py-1 text-green-400"
-                      />
+                      <input type="number" min={0} aria-label={`Bonus for ${emp.name}`} value={bonuses[emp.id] || ''} placeholder="0"
+                        onChange={(e) => setBonuses((p) => ({ ...p, [emp.id]: Math.max(0, Number(e.target.value) || 0) }))}
+                        onBlur={() => void saveBonus(emp)}
+                        className="input w-24 text-xs py-1 text-green-400" />
                     </td>
+                    <td className="td font-bold text-green-400">{formatCurrency(s.net)}</td>
                     <td className="td">
-                      <span className={cn('font-bold text-sm', net < emp.monthlySalary * 0.7 ? 'text-red-400' : 'text-green-400')}>
-                        {fmt(net)}
-                      </span>
-                    </td>
-                    <td className="td">
-                      <button onClick={() => printSlip(emp)} className="p-1.5 hover:bg-white/10 rounded text-white/30 hover:text-white transition-colors" title="Print Salary Slip">
-                        <Printer size={13} />
-                      </button>
+                      <div className="flex gap-1">
+                        <button onClick={() => void downloadSlip(emp)} className="p-1.5 hover:bg-white/10 rounded text-white/30 hover:text-white" title="Download Salary Slip">
+                          <Download size={13} />
+                        </button>
+                        <button onClick={() => printSlip(emp)} className="p-1.5 hover:bg-white/10 rounded text-white/30 hover:text-white" title="Print Salary Slip">
+                          <Printer size={13} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          <div className="px-5 py-3 border-t border-white/5 flex items-center gap-4 text-xs text-white/40">
-            <span>Total Payroll: <strong className="text-white/70">₹{EMPLOYEES.reduce((s, emp) => s + calcNetPay(emp), 0).toLocaleString('en-IN')}</strong></span>
-            <span>Working Days This Month: <strong className="text-white/70">{totalWorkingDays}</strong></span>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-5 py-3 border-t border-white/5 flex items-center gap-4 text-xs text-white/40 flex-wrap">
+            <span>Total Payroll: <strong className="text-white/70">{formatCurrency(salaries.reduce((sum, { s }) => sum + s.net, 0))}</strong></span>
+            <span>Working Days: <strong className="text-white/70">{salaries[0]?.s.workingDays}</strong></span>
           </div>
         </div>
       )}
 
-      {/* Deduction Config Modal */}
       <Modal open={configOpen} onClose={() => setConfigOpen(false)} title="Deduction Rules" size="sm">
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <label className="label">Late Arrival Deduction (₹ per instance)</label>
-            <input type="number" className="input" value={config.lateDeductionPerInstance}
-              onChange={e => setConfig(p => ({ ...p, lateDeductionPerInstance: Number(e.target.value) }))} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label className="label">Absence Deduction (₹ per day)</label>
-            <input type="number" className="input" value={config.absenceDeductionPerDay}
-              onChange={e => setConfig(p => ({ ...p, absenceDeductionPerDay: Number(e.target.value) }))} />
-          </div>
+          <label className="flex flex-col gap-1">
+            <span className="label">Late after (time)</span>
+            <input type="time" className="input" value={configDraft.lateAfter}
+              onChange={(e) => e.target.value && setConfigDraft((p) => ({ ...p, lateAfter: e.target.value }))} />
+          </label>
+          {([
+            ['halfDayHours', 'Half day if worked under (hours)'],
+            ['lateDeduction', 'Late Arrival Deduction (₹ per instance)'],
+            ['absenceDeduction', 'Absence Deduction (₹ per day)'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex flex-col gap-1">
+              <span className="label">{label}</span>
+              <input type="number" min={0} className="input" value={configDraft[key]}
+                onChange={(e) => setConfigDraft((p) => ({ ...p, [key]: Math.max(0, Number(e.target.value) || 0) }))} />
+            </label>
+          ))}
           <div className="flex justify-end gap-2">
             <button onClick={() => setConfigOpen(false)} className="btn-secondary">Cancel</button>
-            <button onClick={() => setConfigOpen(false)} className="btn-primary">Save Rules</button>
+            <Button loading={busy === 'config'} onClick={() => void saveConfig()}>Save Rules</Button>
           </div>
         </div>
       </Modal>

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Check, CircleDollarSign, Copy, Plus, RefreshCw, Sparkles, Trash2, UserPlus } from 'lucide-react'
+import { Check, CircleDollarSign, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
+import { TeamAccess } from '@/components/TeamAccess'
+import { access } from '@/lib/access'
+import { localDate } from '@/lib/dates'
 import { useAuthStore } from '@/hooks/useAuthStore'
 import { useToast } from '@/hooks/useToast'
 import { clientSubscriptionsService, clientsService } from '@/services/firestoreService'
@@ -12,7 +15,6 @@ import type {
   ClientSubscriptionStatus,
   PlanChangeRequest,
   Workspace,
-  WorkspaceInvite,
   WorkspacePlanId,
 } from '@/types'
 
@@ -45,7 +47,7 @@ const blankForm = (): SubscriptionForm => ({
   amount: '',
   interval: 'monthly',
   status: 'active',
-  nextBillingDate: new Date().toISOString().slice(0, 10),
+  nextBillingDate: localDate(),
   notes: '',
 })
 
@@ -59,21 +61,18 @@ export function SubscriptionPage() {
   errorToast.current = error
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [requests, setRequests] = useState<PlanChangeRequest[]>([])
-  const [invites, setInvites] = useState<WorkspaceInvite[]>([])
   const [subscriptions, setSubscriptions] = useState<ClientSubscription[]>([])
   const [clients, setClients] = useState<Client[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [requestingPlan, setRequestingPlan] = useState<WorkspacePlanId | null>(null)
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState<WorkspaceInvite['role']>('developer')
-  const [inviteUrl, setInviteUrl] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<ClientSubscription | null>(null)
   const [form, setForm] = useState<SubscriptionForm>(blankForm)
 
+  const isSales = access.isSales(user?.role)
   const load = useCallback(async () => {
-    setLoading(true)
+    if (isSales) { setLoading(false); return }
     try {
       const [currentWorkspace, planRequests, clientRows, clientPlans] = await Promise.all([
         subscriptionService.getWorkspace(),
@@ -81,12 +80,8 @@ export function SubscriptionPage() {
         clientsService.getAll(),
         clientSubscriptionsService.getAll(),
       ])
-      const workspaceInvites = currentWorkspace.ownerId === user?.uid
-        ? await subscriptionService.getInvites()
-        : []
       setWorkspace(currentWorkspace)
       setRequests(planRequests)
-      setInvites(workspaceInvites)
       setClients(clientRows)
       setSubscriptions(clientPlans)
     } catch (e) {
@@ -94,7 +89,7 @@ export function SubscriptionPage() {
     } finally {
       setLoading(false)
     }
-  }, [user?.uid])
+  }, [isSales])
 
   useEffect(() => { void load() }, [load])
 
@@ -192,46 +187,10 @@ export function SubscriptionPage() {
     }
   }
 
-  const createInvite = async (event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault()
-      if (!workspace || !isWorkspaceOwner) return
-      setSaving(true)
-      try {
-        const inviteId = await subscriptionService.createInvite(inviteEmail, inviteRole)
-        const params = new URLSearchParams({ workspaceId: workspace.id, inviteId })
-        setInviteUrl(`${window.location.origin}/signup?${params.toString()}`)
-        setInviteEmail('')
-        await load()
-        success('Invitation created', 'Copy the link and send it to the invited person. It expires in 7 days.')
-      } catch (e) {
-        error('Unable to create invitation', e instanceof Error ? e.message : 'Please try again.')
-      } finally {
-        setSaving(false)
-      }
-  }
-
-  const copyInvite = async (url: string) => {
-      try {
-        await navigator.clipboard.writeText(url)
-        success('Invite link copied')
-      } catch (e) {
-        error('Unable to copy invite link', e instanceof Error ? e.message : 'Copy the link from the text field instead.')
-      }
-  }
-
-  const revokeInvite = async (inviteId: string) => {
-      try {
-        await subscriptionService.revokeInvite(inviteId)
-        setInviteUrl('')
-        await load()
-        success('Invitation revoked')
-      } catch (e) {
-        error('Unable to revoke invitation', e instanceof Error ? e.message : 'Please try again.')
-    }
-  }
-
   const pendingRequest = requests.find((request) => request.status === 'pending')
   const isWorkspaceOwner = workspace?.ownerId === user?.uid
+
+  if (isSales) return <p className="text-center text-sm text-theme-soft py-20">Subscriptions are not available for your role.</p>
 
   return (
     <div className="flex flex-col gap-6 animate-in">
@@ -243,50 +202,7 @@ export function SubscriptionPage() {
         <Button icon={<Plus size={15} />} onClick={openNew}>New Client Plan</Button>
       </div>
 
-      {isWorkspaceOwner && (
-        <section className="card p-5 flex flex-col gap-4">
-          <div>
-            <h2 className="font-semibold text-theme">Workspace team</h2>
-            <p className="text-xs text-theme-soft mt-1">Invite teammates to share this company’s CRM records.</p>
-          </div>
-          <form onSubmit={createInvite} className="grid gap-3 md:grid-cols-[1fr_180px_auto]">
-            <input
-              className="input"
-              type="email"
-              value={inviteEmail}
-              onChange={(event) => setInviteEmail(event.target.value)}
-              placeholder="teammate@company.com"
-              required
-            />
-            <select className="input" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as WorkspaceInvite['role'])}>
-              <option value="developer">Developer</option>
-              <option value="project_manager">Project Manager</option>
-              <option value="team_lead">Team Lead</option>
-              <option value="sales_user">Sales</option>
-              <option value="hr">HR</option>
-              <option value="finance">Finance</option>
-            </select>
-            <Button type="submit" loading={saving} icon={<UserPlus size={14} />}>Create invite</Button>
-          </form>
-          {inviteUrl && (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input className="input min-w-0 flex-1" readOnly value={inviteUrl} aria-label="Invitation link" />
-              <Button variant="secondary" icon={<Copy size={14} />} onClick={() => void copyInvite(inviteUrl)}>Copy link</Button>
-            </div>
-          )}
-          {invites.filter((invite) => invite.status === 'pending').map((invite) => (
-            <div key={invite.id} className="flex items-center justify-between gap-3 border-t border-white/5 pt-3 text-sm">
-              <div className="min-w-0">
-                <p className="truncate text-theme">{invite.email}</p>
-                <p className="text-xs text-theme-soft">{invite.role} · expires {new Date(invite.expiresAt).toLocaleDateString()}</p>
-              </div>
-              <button onClick={() => void revokeInvite(invite.id)} className="p-2 text-theme-soft hover:text-danger" title="Revoke invitation">
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
+      <TeamAccess />
 
       <section className="flex flex-col gap-4">
         <div className="flex items-center justify-between">

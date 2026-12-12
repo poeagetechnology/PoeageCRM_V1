@@ -82,7 +82,8 @@ describe('Firestore security rules', () => {
     const db = as('salesA')
     await assertSucceeds(getDoc(doc(db, 'clients', `client-${A}`)))
     await assertSucceeds(getDocs(query(collection(db, 'clients'), where('workspaceId', '==', A))))
-    await assertSucceeds(setDoc(doc(db, 'attendance', 'punch'), { workspaceId: A, userId: 'salesA' }))
+    await assertSucceeds(setDoc(doc(db, 'attendance', 'punch'), { workspaceId: A, userId: 'salesA', status: 'punched_in' }))
+    await assertSucceeds(setDoc(doc(db, 'calendarEvents', 'follow-up'), { workspaceId: A }))
     await assertFails(getDoc(doc(db, 'invoices', `invoice-${A}`)))
     await assertFails(updateDoc(doc(db, 'clients', `client-${A}`), { name: 'changed' }))
     await assertFails(setDoc(doc(db, 'clients', 'new-by-sales'), { workspaceId: A }))
@@ -108,10 +109,50 @@ describe('Firestore security rules', () => {
     await assertFails(updateDoc(doc(as('salesA'), 'workspaces', A, 'members', 'salesA'), { role: 'admin' }))
   })
 
+  it('lets people record their own attendance, and only HR manage anyone else’s', async () => {
+    await env.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore()
+      await setDoc(doc(db, 'workspaces', A, 'members', 'hrA'), { userId: 'hrA', role: 'hr' })
+      await setDoc(doc(db, 'attendance', 'closed'), { workspaceId: A, userId: 'devA', status: 'punched_out' })
+    })
+    const own = { workspaceId: A, userId: 'devA', status: 'punched_in' }
+    const dev = as('devA')
+    await assertSucceeds(setDoc(doc(dev, 'attendance', 'mine'), own))
+    await assertSucceeds(updateDoc(doc(dev, 'attendance', 'mine'), { status: 'punched_out' }))
+    await assertSucceeds(getDocs(query(collection(dev, 'attendance'), where('workspaceId', '==', A), where('userId', '==', 'devA'))))
+    await assertFails(updateDoc(doc(dev, 'attendance', 'closed'), { workingHours: 12 }))
+    await assertFails(deleteDoc(doc(dev, 'attendance', 'closed')))
+    await assertFails(setDoc(doc(dev, 'attendance', 'for-someone-else'), { ...own, userId: 'salesA' }))
+    await assertFails(getDoc(doc(as('salesA'), 'attendance', 'closed')))
+    await assertFails(getDocs(query(collection(dev, 'attendance'), where('workspaceId', '==', A))))
+
+    const hr = as('hrA')
+    await assertSucceeds(getDocs(query(collection(hr, 'attendance'), where('workspaceId', '==', A))))
+    await assertSucceeds(updateDoc(doc(hr, 'attendance', 'closed'), { workingHours: 8 }))
+    await assertSucceeds(setDoc(doc(hr, 'attendance', 'absent'), { ...own, userId: 'salesA', status: 'absent' }))
+    await assertSucceeds(deleteDoc(doc(hr, 'attendance', 'closed')))
+    await assertFails(getDoc(doc(as('adminB'), 'attendance', 'mine')))
+  })
+
+  it('keeps a conversation between the two people in it', async () => {
+    const chat = ['workspaces', A, 'chats', 'devA__salesA'] as const
+    const message = { workspaceId: A, senderId: 'devA', text: 'hi' }
+    const dev = as('devA')
+    await assertSucceeds(setDoc(doc(dev, ...chat), { participantIds: ['devA', 'salesA'] }, { merge: true }))
+    await assertSucceeds(setDoc(doc(dev, ...chat, 'messages', 'one'), message))
+    await assertSucceeds(getDocs(query(collection(as('salesA'), 'workspaces', A, 'chats'), where('participantIds', 'array-contains', 'salesA'))))
+    await assertSucceeds(getDocs(collection(as('salesA'), ...chat, 'messages')))
+    await assertFails(setDoc(doc(as('salesA'), ...chat, 'messages', 'forged'), message))
+    await assertFails(getDoc(doc(as('adminA'), ...chat)))
+    await assertFails(getDocs(collection(as('adminA'), ...chat, 'messages')))
+    await assertFails(updateDoc(doc(dev, ...chat), { participantIds: ['devA', 'adminA'] }))
+  })
+
   // Regression: the permissions the six original roles had must not change.
+  // Attendance is deliberately stricter now and is covered above.
   it('keeps the original permission matrix for every existing role and legacy collection', async () => {
     const roles = ['admin', 'project_manager', 'team_lead', 'developer', 'hr', 'finance']
-    const collections = ['clients', 'contacts', 'projects', 'tasks', 'employees', 'payroll', 'attendance', 'invoices', 'clientSubscriptions']
+    const collections = ['clients', 'contacts', 'projects', 'tasks', 'employees', 'payroll', 'invoices', 'clientSubscriptions', 'calendarEvents']
     const canRead = (role: string, name: string) => name !== 'payroll' || ['admin', 'finance', 'hr'].includes(role)
     const canWrite = (role: string, name: string) =>
       name === 'payroll' ? ['admin', 'finance'].includes(role)

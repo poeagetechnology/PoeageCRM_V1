@@ -100,7 +100,8 @@ html.dark {
   }
   .sidebar-link:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
   .sidebar-link.active {
-    @apply text-white bg-brand-500/10 border border-brand-500/20;
+    @apply bg-brand-500/10 border border-brand-500/20;
+    color: var(--text);
   }
   .stat-card {
     @apply card p-5 flex flex-col gap-3;
@@ -236,11 +237,30 @@ html.dark {
 .light .hover\:bg-white\/5:hover { background-color: color-mix(in srgb, var(--text) 6%, transparent) !important; }
 .light .hover\:bg-white\/10:hover { background-color: color-mix(in srgb, var(--text) 10%, transparent) !important; }
 
-/* Animations */
-.animate-in { animation: slideUp 0.3s ease forwards; }
+/* White text stays white on solid colour, where the light-mode remap above would darken it */
+.light .bg-brand-500.text-white,
+.light .bg-brand-500 .text-white,
+.light .bg-green-500.text-white { color: #fff !important; }
+
+/* Animations. No fill mode: a transform left behind would trap fixed-position
+   dialogs inside the page and offset drag and drop. */
+.animate-in { animation: slideUp 0.3s ease; }
 @keyframes slideUp {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
+}
+
+/* A document being printed or exported waits off screen */
+.print-portal { position: fixed; left: -10000px; top: 0; }
+
+@media print {
+  body { background: #fff !important; }
+  body:has(.print-portal) > #root { display: none !important; }
+  .print-portal { position: static; }
+  .app-shell { display: block; height: auto; overflow: visible; }
+  .app-shell > aside, .no-print { display: none !important; }
+  .app-shell > main { overflow: visible; padding: 0; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
 /* Custom focus ring */

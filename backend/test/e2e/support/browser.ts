@@ -71,7 +71,13 @@ export class Browser {
     for (let i = 0; i < 120 && !page; i++) {
       await sleep(250)
       if (!existsSync(portFile)) continue
-      const port = readFileSync(portFile, 'utf8').split('\n')[0]
+      // Windows refuses the read while the browser is still writing the file.
+      let port = ''
+      try {
+        port = readFileSync(portFile, 'utf8').split('\n')[0]
+      } catch {
+        continue
+      }
       const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json() as Promise<any[]>, () => [])
       page = targets.find((t) => t.type === 'page')
     }

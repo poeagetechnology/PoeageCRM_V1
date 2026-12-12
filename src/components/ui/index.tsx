@@ -9,7 +9,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean
   icon?: React.ReactNode
 }
-export function Button({ variant = 'primary', size = 'md', loading, icon, children, className, ...props }: ButtonProps) {
+export function Button({ variant = 'primary', size = 'md', loading, icon, children, className, disabled, ...props }: ButtonProps) {
   const base = 'inline-flex items-center justify-center gap-2 font-medium rounded-lg transition-all duration-150 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed'
   const variants = {
     primary: 'bg-brand-500 hover:bg-brand-600 text-white shadow-glow-blue',
@@ -19,7 +19,7 @@ export function Button({ variant = 'primary', size = 'md', loading, icon, childr
   }
   const sizes = { sm: 'px-3 py-1.5 text-xs', md: 'px-4 py-2 text-sm', lg: 'px-5 py-2.5 text-base' }
   return (
-    <button className={cn(base, variants[variant], sizes[size], className)} disabled={loading || props.disabled} {...props}>
+    <button className={cn(base, variants[variant], sizes[size], className)} disabled={loading || disabled} {...props}>
       {loading ? <Loader2 size={14} className="animate-spin" /> : icon}
       {children}
     </button>
@@ -134,7 +134,7 @@ export function Modal({ open, onClose, title, children, size = 'md' }: ModalProp
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
       <div
-        className={cn('relative w-full rounded-2xl shadow-2xl animate-in', sizes[size])}
+        className={cn('relative w-full max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl animate-in', sizes[size])}
         style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border-soft)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -151,8 +151,8 @@ export function Modal({ open, onClose, title, children, size = 'md' }: ModalProp
 }
 
 // ─── ConfirmDialog ───────────────────────────────────────
-interface ConfirmDialogProps { open: boolean; onClose: () => void; onConfirm: () => void; title: string; message: string; loading?: boolean }
-export function ConfirmDialog({ open, onClose, onConfirm, title, message, loading }: ConfirmDialogProps) {
+interface ConfirmDialogProps { open: boolean; onClose: () => void; onConfirm: () => void; title: string; message: string; loading?: boolean; confirmLabel?: string }
+export function ConfirmDialog({ open, onClose, onConfirm, title, message, loading, confirmLabel = 'Delete' }: ConfirmDialogProps) {
   return (
     <Modal open={open} onClose={onClose} title={title} size="sm">
       <div className="flex flex-col gap-4">
@@ -162,7 +162,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, loadin
         </div>
         <div className="flex gap-2 justify-end">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="danger" onClick={onConfirm} loading={loading}>Delete</Button>
+          <Button variant="danger" onClick={onConfirm} loading={loading}>{confirmLabel}</Button>
         </div>
       </div>
     </Modal>
@@ -197,7 +197,7 @@ export function LoadingSpinner({ className }: { className?: string }) {
 
 // ─── ProgressBar ──────────────────────────────────────────
 export function ProgressBar({ value, className }: { value: number; className?: string }) {
-  const pct = Math.min(100, Math.max(0, value))
+  const pct = Math.min(100, Math.max(0, value || 0))
   const color = pct >= 80 ? 'bg-success' : pct >= 50 ? 'bg-brand-500' : 'bg-warning'
   return (
     <div className={cn('h-1.5 bg-white/5 rounded-full overflow-hidden', className)}>

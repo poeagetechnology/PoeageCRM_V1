@@ -5,6 +5,12 @@ import { useForm } from 'react-hook-form'
 import { clientsService, contactsService, projectsService } from '@/services/firestoreService'
 import { Button, Badge, Modal, Input, LoadingSpinner, ProgressBar, Table, ConfirmDialog } from '@/components/ui'
 import { formatDate, formatCurrency } from '@/lib/utils'
+import { LoadError } from '@/components/LoadError'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { useLoader } from '@/hooks/useLoader'
+import { useToast } from '@/hooks/useToast'
+import { access } from '@/lib/access'
+import { errorMessage } from '@/lib/errors'
 import type { Client, Contact, Project } from '@/types'
 
 export function ClientDetailPage() {
@@ -12,7 +18,8 @@ export function ClientDetailPage() {
   const [client, setClient] = useState<Client | null>(null)
   const [contacts, setContacts] = useState<Contact[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [loading, setLoading] = useState(true)
+  const canWrite = access.writeCrm(useAuthStore(s => s.user?.role))
+  const { error: showError } = useToast()
   const [contactModal, setContactModal] = useState(false)
   const [editingContact, setEditingContact] = useState<Contact | null>(null)
   const [deleteContact, setDeleteContact] = useState<Contact | null>(null)
@@ -21,25 +28,23 @@ export function ClientDetailPage() {
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<Omit<Contact, 'id' | 'clientId' | 'createdAt'>>()
 
-  const load = async () => {
+  const { loading, error, reload } = useLoader(async () => {
     if (!id) return
-    setLoading(true)
-    try {
-      const [c, ctcts, projs] = await Promise.all([
-        clientsService.getById(id),
-        contactsService.getAll([contactsService.where('clientId', '==', id)]),
-        projectsService.getAll([projectsService.where('clientId', '==', id)]),
-      ])
-      setClient(c)
-      setContacts(ctcts)
-      setProjects(projs)
-    } finally {
-      setLoading(false)
-    }
-  }
+    const [c, ctcts, projs] = await Promise.all([
+      clientsService.getById(id),
+      contactsService.getAll([contactsService.where('clientId', '==', id)]),
+      projectsService.getAll([projectsService.where('clientId', '==', id)]),
+    ])
+    setClient(c)
+    setContacts(ctcts)
+    setProjects(projs)
+  })
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load() }, [id])
+  // The same page instance is reused when only the address changes.
+  const [shownId, setShownId] = useState(id)
+  useEffect(() => {
+    if (id !== shownId) { setShownId(id); void reload() }
+  }, [id, shownId, reload])
 
   const openContactModal = (c?: Contact) => {
     setEditingContact(c || null)
@@ -57,7 +62,9 @@ export function ClientDetailPage() {
         await contactsService.create({ ...data, clientId: id })
       }
       setContactModal(false)
-      load()
+      await reload()
+    } catch (e) {
+      showError('Contact not saved', errorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -69,13 +76,16 @@ export function ClientDetailPage() {
     try {
       await contactsService.delete(deleteContact.id)
       setDeleteContact(null)
-      load()
+      await reload()
+    } catch (e) {
+      showError('Contact not deleted', errorMessage(e))
     } finally {
       setSaving(false)
     }
   }
 
   if (loading) return <LoadingSpinner />
+  if (error) return <LoadError message={error} onRetry={reload} />
   if (!client) return <div className="text-white/40 text-center py-20">Client not found</div>
 
   const TABS = ['overview', 'contacts', 'projects'] as const
@@ -161,12 +171,12 @@ export function ClientDetailPage() {
         <div className="card overflow-hidden">
           <div className="flex items-center justify-between p-5 border-b border-white/5">
             <h3 className="font-semibold text-white">Contacts ({contacts.length})</h3>
-            <Button size="sm" icon={<Plus size={13} />} onClick={() => openContactModal()}>Add Contact</Button>
+            {canWrite && <Button size="sm" icon={<Plus size={13} />} onClick={() => openContactModal()}>Add Contact</Button>}
           </div>
           {contacts.length === 0 ? (
             <div className="py-12 text-center text-white/30 text-sm">No contacts yet</div>
           ) : (
-            <Table headers={['Name', 'Role', 'Email', 'Phone', 'Primary', 'Actions']}>
+            <Table headers={['Name', 'Role', 'Email', 'Phone', 'Primary', ...(canWrite ? ['Actions'] : [])]}>
               {contacts.map(c => (
                 <tr key={c.id} className="table-row">
                   <td className="td font-medium text-white">{c.name}</td>
@@ -174,12 +184,12 @@ export function ClientDetailPage() {
                   <td className="td"><a href={`mailto:${c.email}`} className="text-brand-400 hover:text-brand-300 text-xs">{c.email}</a></td>
                   <td className="td text-white/50 text-xs">{c.phone || '—'}</td>
                   <td className="td">{c.isPrimary && <span className="badge bg-success/10 text-success">Primary</span>}</td>
-                  <td className="td">
+                  {canWrite && <td className="td">
                     <div className="flex gap-1">
-                      <button onClick={() => openContactModal(c)} className="p-1.5 hover:bg-white/10 rounded text-white/30 hover:text-white transition-colors"><Pencil size={12} /></button>
-                      <button onClick={() => setDeleteContact(c)} className="p-1.5 hover:bg-danger/10 rounded text-white/30 hover:text-danger transition-colors"><Trash2 size={12} /></button>
+                      <button title="Edit" onClick={() => openContactModal(c)} className="p-1.5 hover:bg-white/10 rounded text-white/30 hover:text-white transition-colors"><Pencil size={12} /></button>
+                      <button title="Delete" onClick={() => setDeleteContact(c)} className="p-1.5 hover:bg-danger/10 rounded text-white/30 hover:text-danger transition-colors"><Trash2 size={12} /></button>
                     </div>
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </Table>

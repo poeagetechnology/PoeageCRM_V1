@@ -1,18 +1,24 @@
 import {
   collection,
-  addDoc,
-  updateDoc,
-  getDocs,
-  query,
-  where,
-  orderBy,
   doc,
   getDoc,
+  getDocs,
+  limit as limitTo,
+  orderBy,
+  query,
   serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  type QueryConstraint,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthStore } from "@/hooks/useAuthStore";
+import { localDate } from "@/lib/dates";
 import type { AttendanceRecord } from "@/types";
+
+/** A shift left open longer than this was forgotten, not still running. */
+export const MAX_SHIFT_HOURS = 24;
 
 function getWorkspaceId() {
   const workspaceId = useAuthStore.getState().user?.workspaceId;
@@ -20,169 +26,110 @@ function getWorkspaceId() {
   return workspaceId;
 }
 
+async function find(...constraints: QueryConstraint[]) {
+  const snapshot = await getDocs(
+    query(collection(db, "attendance"), where("workspaceId", "==", getWorkspaceId()), ...constraints),
+  );
+  return snapshot.docs.map((d) => ({ ...d.data(), id: d.id }) as AttendanceRecord);
+}
+
+/** One record per person per day, so a second punch-in cannot create a duplicate. */
+const recordRef = (userId: string, date: string) =>
+  doc(db, "attendance", `${getWorkspaceId()}_${userId.replace(/\//g, "_")}_${date}`);
+
+export interface Person {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  employeeId?: string;
+}
+
+function hoursBetween(from: string, to: Date) {
+  return Number(Math.max(0, (to.getTime() - new Date(from).getTime()) / 3_600_000).toFixed(2));
+}
+
 export const attendanceService = {
-  async punchIn(userId: string, userName: string, userEmail: string) {
-    const workspaceId = getWorkspaceId();
-    const today = new Date().toISOString().split("T")[0];
+  /** The running shift if there is one (it may have started yesterday), otherwise today's record. */
+  async getCurrentRecord(userId: string) {
+    const today = localDate();
+    const [open, todays] = await Promise.all([
+      find(where("userId", "==", userId), where("status", "==", "punched_in")),
+      find(where("userId", "==", userId), where("date", "==", today)),
+    ]);
+    const running = open.find((r) => Date.now() - new Date(r.punchInTime).getTime() < MAX_SHIFT_HOURS * 3_600_000);
+    const forgotten = open.filter((r) => r !== running && r.date !== today);
+    return { record: running ?? todays[0] ?? null, forgotten };
+  },
 
-    // Check if already punched in today
-    const existing = await getDocs(
-      query(
-        collection(db, "attendance"),
-        where("workspaceId", "==", workspaceId),
-        where("userId", "==", userId),
-        where("date", "==", today),
-        where("status", "==", "punched_in"),
-      ),
-    );
+  async punchIn({ userId, userName, userEmail, employeeId }: Person) {
+    const today = localDate();
+    const existing = await find(where("userId", "==", userId), where("date", "==", today));
+    if (existing.some((r) => r.status === "punched_in")) throw new Error("Already punched in today.");
+    if (existing.some((r) => r.status === "punched_out")) throw new Error("Today's shift is already complete.");
 
-    if (existing.docs.length > 0) {
-      throw new Error("Already punched in today");
-    }
-
-    const record: Omit<AttendanceRecord, "id"> = {
-      workspaceId,
+    const now = new Date().toISOString();
+    const data = {
+      workspaceId: getWorkspaceId(),
       userId,
       userName,
       userEmail,
-      punchInTime: new Date().toISOString(),
+      ...(employeeId ? { employeeId } : {}),
+      punchInTime: now,
       date: today,
-      status: "punched_in",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      status: "punched_in" as const,
     };
-
-    const docRef = await addDoc(collection(db, "attendance"), {
-      ...record,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    return { ...record, id: docRef.id } as AttendanceRecord;
+    // A day already marked absent is corrected in place.
+    const ref = existing[0] ? doc(db, "attendance", existing[0].id) : recordRef(userId, today);
+    await setDoc(ref, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    return { ...data, id: ref.id, createdAt: now, updatedAt: now } as AttendanceRecord;
   },
 
   async punchOut(userId: string, recordId: string) {
     const workspaceId = getWorkspaceId();
-    const docRef = doc(db, "attendance", recordId);
-    const now = new Date();
-    const punchOutTime = now.toISOString();
-
-    const docSnap = await getDoc(docRef);
-    if (!docSnap.exists()) throw new Error("Attendance record not found.");
-    const record = docSnap.data();
+    const ref = doc(db, "attendance", recordId);
+    const snapshot = await getDoc(ref);
+    if (!snapshot.exists()) throw new Error("Attendance record not found.");
+    const record = snapshot.data();
     if (record.workspaceId !== workspaceId || record.userId !== userId) {
       throw new Error("You cannot update this attendance record.");
     }
     if (record.status !== "punched_in") throw new Error("This attendance record is already closed.");
-    const workingHours = (now.getTime() - new Date(record.punchInTime).getTime()) / (1000 * 60 * 60);
 
-    await updateDoc(docRef, {
-      punchOutTime,
-      workingHours: Number(workingHours.toFixed(2)),
+    const now = new Date();
+    await updateDoc(ref, {
+      punchOutTime: now.toISOString(),
+      workingHours: hoursBetween(record.punchInTime, now),
       status: "punched_out",
       updatedAt: serverTimestamp(),
     });
-
-    return {
-      punchOutTime,
-      workingHours: Number(workingHours.toFixed(2)),
-      status: "punched_out",
-    };
   },
 
-  async getTodayRecord(userId: string) {
-    const today = new Date().toISOString().split("T")[0];
-
-    const docs = await getDocs(
-      query(
-        collection(db, "attendance"),
-        where("workspaceId", "==", getWorkspaceId()),
-        where("userId", "==", userId),
-        where("date", "==", today),
-      ),
-    );
-
-    if (docs.docs.length === 0) return null;
-    return {
-      ...(docs.docs[0].data() as Record<string, any>),
-      id: docs.docs[0].id,
-    } as AttendanceRecord;
+  /** HR only: record that someone did not work on a date. */
+  async markAbsent(person: Person, date: string) {
+    const existing = await find(where("userId", "==", person.userId), where("date", "==", date));
+    const data = {
+      workspaceId: getWorkspaceId(),
+      userId: person.userId,
+      userName: person.userName,
+      userEmail: person.userEmail,
+      ...(person.employeeId ? { employeeId: person.employeeId } : {}),
+      punchInTime: "",
+      date,
+      status: "absent" as const,
+    };
+    const ref = existing[0] ? doc(db, "attendance", existing[0].id) : recordRef(person.userId, date);
+    await setDoc(ref, { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   },
 
   async getUserAttendance(userId: string, limit: number = 50) {
-    const docs = await getDocs(
-      query(
-        collection(db, "attendance"),
-        where("workspaceId", "==", getWorkspaceId()),
-        where("userId", "==", userId),
-        orderBy("date", "desc"),
-      ),
-    );
-
-    return docs.docs.slice(0, limit).map((doc) => ({
-      ...(doc.data() as Record<string, any>),
-      id: doc.id,
-    })) as AttendanceRecord[];
+    return find(where("userId", "==", userId), orderBy("date", "desc"), limitTo(limit));
   },
 
-  async getAllAttendance(limit: number = 200) {
-    const docs = await getDocs(
-      query(
-        collection(db, "attendance"),
-        where("workspaceId", "==", getWorkspaceId()),
-        orderBy("createdAt", "desc"),
-      ),
-    );
-
-    return docs.docs.slice(0, limit).map((doc) => ({
-      ...(doc.data() as Record<string, any>),
-      id: doc.id,
-    })) as AttendanceRecord[];
+  async getAllAttendance(limit: number = 500) {
+    return find(orderBy("date", "desc"), limitTo(limit));
   },
 
-  async getAttendanceByDateRange(
-    startDate: string,
-    endDate: string,
-    userId?: string,
-  ) {
-    const workspaceId = getWorkspaceId();
-    let q;
-
-    if (userId) {
-      q = query(
-        collection(db, "attendance"),
-        where("workspaceId", "==", workspaceId),
-        where("userId", "==", userId),
-        where("date", ">=", startDate),
-        where("date", "<=", endDate),
-        orderBy("date", "desc"),
-      );
-    } else {
-      q = query(
-        collection(db, "attendance"),
-        where("workspaceId", "==", workspaceId),
-        where("date", ">=", startDate),
-        where("date", "<=", endDate),
-        orderBy("date", "desc"),
-      );
-    }
-
-    const docs = await getDocs(q);
-    return docs.docs.map((doc) => ({
-      ...(doc.data() as Record<string, any>),
-      id: doc.id,
-    })) as AttendanceRecord[];
-  },
-
-  async deleteRecord(recordId: string) {
-    const docRef = doc(db, "attendance", recordId);
-    const snapshot = await getDoc(docRef);
-    if (!snapshot.exists() || snapshot.data().workspaceId !== getWorkspaceId()) {
-      throw new Error("Attendance record not found in this workspace.");
-    }
-    await updateDoc(docRef, {
-      status: "absent",
-      updatedAt: serverTimestamp(),
-    });
+  async getAttendanceByDateRange(startDate: string, endDate: string) {
+    return find(where("date", ">=", startDate), where("date", "<=", endDate), orderBy("date", "desc"));
   },
 };

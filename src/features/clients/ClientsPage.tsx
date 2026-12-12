@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Plus, Building2, Mail, Phone, ExternalLink, Pencil, Trash2, Users } from 'lucide-react'
 import { useForm } from 'react-hook-form'
@@ -6,7 +6,13 @@ import {
   Button, Badge, SearchInput, Modal, Input, Select, Textarea,
   ConfirmDialog, EmptyState, LoadingSpinner, Table,
 } from '@/components/ui'
-import { clientsService } from '@/services/firestoreService'
+import { LoadError } from '@/components/LoadError'
+import { clientsService, contactsService, projectsService } from '@/services/firestoreService'
+import { useAuthStore } from '@/hooks/useAuthStore'
+import { useLoader } from '@/hooks/useLoader'
+import { useToast } from '@/hooks/useToast'
+import { access } from '@/lib/access'
+import { errorMessage } from '@/lib/errors'
 import { formatDate, statusLabels } from '@/lib/utils'
 import type { Client } from '@/types'
 
@@ -17,8 +23,9 @@ const INDUSTRY_OPTIONS = ['Technology', 'Healthcare', 'Finance', 'Retail', 'Educ
 type FormData = Omit<Client, 'id' | 'createdAt' | 'updatedAt'>
 
 export function ClientsPage() {
+  const canWrite = access.writeCrm(useAuthStore(s => s.user?.role))
+  const { error: showError } = useToast()
   const [clients, setClients] = useState<Client[]>([])
-  const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
@@ -28,17 +35,7 @@ export function ClientsPage() {
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<FormData>()
 
-  const load = async () => {
-    setLoading(true)
-    try {
-      const data = await clientsService.getAll()
-      setClients(data)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => { load() }, [])
+  const { loading, error, reload } = useLoader(async () => setClients(await clientsService.getAll()))
 
   const openCreate = () => { setEditing(null); reset({ status: 'prospect', onboardingStage: 'lead' }); setModalOpen(true) }
   const openEdit = (c: Client) => { setEditing(c); reset(c); setModalOpen(true) }
@@ -58,7 +55,9 @@ export function ClientsPage() {
         await clientsService.create(payload)
       }
       setModalOpen(false)
-      load()
+      await reload()
+    } catch (e) {
+      showError('Client not saved', errorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -68,18 +67,25 @@ export function ClientsPage() {
     if (!deleteTarget) return
     setSaving(true)
     try {
+      const forClient = contactsService.where('clientId', '==', deleteTarget.id)
+      const [contacts, projects] = await Promise.all([contactsService.getAll([forClient]), projectsService.getAll([forClient])])
+      await Promise.all([
+        ...contacts.map(c => contactsService.delete(c.id)),
+        ...projects.map(p => projectsService.update(p.id, { clientId: '', clientName: '' })),
+      ])
       await clientsService.delete(deleteTarget.id)
       setDeleteTarget(null)
-      load()
+      await reload()
+    } catch (e) {
+      showError('Client not deleted', errorMessage(e))
     } finally {
       setSaving(false)
     }
   }
 
+  const term = search.trim().toLowerCase()
   const filtered = clients.filter(c => {
-    const matchSearch = c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.company.toLowerCase().includes(search.toLowerCase()) ||
-      c.email.toLowerCase().includes(search.toLowerCase())
+    const matchSearch = [c.name, c.company, c.email].some(v => (v || '').toLowerCase().includes(term))
     const matchStatus = !filterStatus || c.status === filterStatus
     return matchSearch && matchStatus
   })
@@ -91,8 +97,10 @@ export function ClientsPage() {
           <h1 className="page-title">Clients</h1>
           <p className="text-white/40 text-sm mt-0.5">{clients.length} total clients</p>
         </div>
-        <Button icon={<Plus size={15} />} onClick={openCreate}>New Client</Button>
+        {canWrite && <Button icon={<Plus size={15} />} onClick={openCreate}>New Client</Button>}
       </div>
+
+      <LoadError message={error} onRetry={reload} />
 
       {/* Filters */}
       <div className="flex items-center gap-3 flex-wrap">
@@ -105,7 +113,7 @@ export function ClientsPage() {
 
       {/* Table */}
       {loading ? <LoadingSpinner /> : filtered.length === 0 ? (
-        <EmptyState icon={<Users size={32} />} title="No clients found" message="Add your first client to get started." action={<Button icon={<Plus size={15} />} onClick={openCreate} size="sm">Add Client</Button>} />
+        <EmptyState icon={<Users size={32} />} title="No clients found" message={clients.length ? 'Nothing matches your search.' : 'Add your first client to get started.'} action={canWrite && !clients.length ? <Button icon={<Plus size={15} />} onClick={openCreate} size="sm">Add Client</Button> : undefined} />
       ) : (
         <div className="card overflow-hidden">
           <Table headers={['Client', 'Industry', 'Status', 'Stage', 'Contact', 'Added', 'Actions']}>
@@ -139,12 +147,12 @@ export function ClientsPage() {
                     <Link to={`/clients/${c.id}`} className="p-1.5 hover:bg-white/10 rounded-lg text-white/30 hover:text-brand-400 transition-colors" title="View">
                       <ExternalLink size={13} />
                     </Link>
-                    <button onClick={() => openEdit(c)} className="p-1.5 hover:bg-white/10 rounded-lg text-white/30 hover:text-white transition-colors" title="Edit">
+                    {canWrite && <><button onClick={() => openEdit(c)} className="p-1.5 hover:bg-white/10 rounded-lg text-white/30 hover:text-white transition-colors" title="Edit">
                       <Pencil size={13} />
                     </button>
                     <button onClick={() => setDeleteTarget(c)} className="p-1.5 hover:bg-danger/10 rounded-lg text-white/30 hover:text-danger transition-colors" title="Delete">
                       <Trash2 size={13} />
-                    </button>
+                    </button></>}
                   </div>
                 </td>
               </tr>
@@ -179,7 +187,7 @@ export function ClientsPage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="Delete Client"
-        message={`Delete "${deleteTarget?.name}"? This cannot be undone.`}
+        message={`Delete "${deleteTarget?.name}" and their contacts? Their projects are kept without a client. This cannot be undone.`}
         loading={saving}
       />
     </div>

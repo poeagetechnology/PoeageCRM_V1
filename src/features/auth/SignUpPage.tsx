@@ -77,7 +77,7 @@ export function SignUpPage() {
 
   return (
     <div
-      className="min-h-screen bg-surface-950 flex items-center justify-center p-4"
+      className="min-h-screen bg-app flex items-center justify-center p-4"
       style={{
         backgroundImage:
           "radial-gradient(at 30% 20%, rgba(59,130,246,0.07) 0px, transparent 60%), radial-gradient(at 80% 80%, rgba(139,92,246,0.05) 0px, transparent 60%)",

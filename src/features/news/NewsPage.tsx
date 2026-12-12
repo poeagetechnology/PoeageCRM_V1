@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bookmark, BookmarkCheck, Circle, ExternalLink, RefreshCw, TrendingUp, Clock, Loader2 } from 'lucide-react'
+import { Bookmark, BookmarkCheck, CheckCheck, Circle, ExternalLink, RefreshCw, TrendingUp, Clock, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/hooks/useToast'
 import { newsService, type LiveNewsArticle, type NewsRegion } from '@/services/newsService'
@@ -13,6 +13,24 @@ const CATEGORY_COLORS: Record<Category, { bg: string; text: string }> = {
   'Tamil Nadu': { bg: 'bg-orange-500/20', text: 'text-orange-400' },
   International: { bg: 'bg-blue-500/20', text: 'text-blue-400' },
 }
+
+const storedIds = (key: string): string[] => {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(value) ? value : []
+  } catch {
+    return []
+  }
+}
+
+const rememberId = (key: string, id: string, on: boolean) => {
+  const ids = storedIds(key).filter(stored => stored !== id)
+  // Old headlines drop out of the feed, so only recent choices are kept.
+  localStorage.setItem(key, JSON.stringify((on ? [...ids, id] : ids).slice(-500)))
+}
+
+const READ_KEY = 'poeagecrm-news-read'
+const BOOKMARK_KEY = 'poeagecrm-news-bookmarks'
 
 function timeAgo(date: Date): string {
   const diff = Math.floor((Date.now() - date.getTime()) / 60000)
@@ -95,7 +113,9 @@ export function NewsPage() {
     if (!silent) setLoading(true)
     try {
       const liveArticles = await newsService.getLiveNews()
-      setArticles(liveArticles)
+      const read = new Set(storedIds(READ_KEY))
+      const bookmarked = new Set(storedIds(BOOKMARK_KEY))
+      setArticles(liveArticles.map(a => ({ ...a, read: read.has(a.id), bookmarked: bookmarked.has(a.id) })))
       if (liveArticles.length === 0) {
         showError('Live news unavailable', 'Check your connection or try again.')
       } else if (!silent) {
@@ -123,9 +143,19 @@ export function NewsPage() {
     })
   }
 
-  const markRead = (id: string) => setArticles(p => p.map(a => a.id === id ? { ...a, read: true } : a))
-  const toggleBookmark = (id: string) => setArticles(p => p.map(a => a.id === id ? { ...a, bookmarked: !a.bookmarked } : a))
-  const markAllRead = () => { setArticles(p => p.map(a => ({ ...a, read: true }))); info('All articles marked as read') }
+  const markRead = (id: string) => {
+    rememberId(READ_KEY, id, true)
+    setArticles(p => p.map(a => a.id === id ? { ...a, read: true } : a))
+  }
+  const toggleBookmark = (id: string) => {
+    rememberId(BOOKMARK_KEY, id, !articles.find(a => a.id === id)?.bookmarked)
+    setArticles(p => p.map(a => a.id === id ? { ...a, bookmarked: !a.bookmarked } : a))
+  }
+  const markAllRead = () => {
+    articles.forEach(a => rememberId(READ_KEY, a.id, true))
+    setArticles(p => p.map(a => ({ ...a, read: true })))
+    info('All articles marked as read')
+  }
 
   const filtered = articles.filter(a => {
     if (activeCategories.size > 0 && !activeCategories.has(a.region)) return false
@@ -150,7 +180,7 @@ export function NewsPage() {
             <RefreshCw size={12} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
           <button onClick={markAllRead} className="btn-secondary text-xs flex items-center gap-1.5">
-            <RefreshCw size={12} /> Mark all read
+            <CheckCheck size={12} /> Mark all read
           </button>
         </div>
       </div>

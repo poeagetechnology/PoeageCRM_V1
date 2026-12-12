@@ -4,6 +4,11 @@ type Theme = 'light' | 'dark'
 
 const STORAGE_KEY = 'poeagecrm-theme'
 
+export function applyTheme(theme: Theme = getPreferredTheme()) {
+  document.documentElement.classList.toggle('dark', theme === 'dark')
+  document.documentElement.classList.toggle('light', theme === 'light')
+}
+
 function getPreferredTheme(): Theme {
   if (typeof window === 'undefined') return 'dark'
 
@@ -17,9 +22,7 @@ export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => getPreferredTheme())
 
   useEffect(() => {
-    const root = document.documentElement
-    root.classList.toggle('dark', theme === 'dark')
-    root.classList.toggle('light', theme === 'light')
+    applyTheme(theme)
     window.localStorage.setItem(STORAGE_KEY, theme)
   }, [theme])
 

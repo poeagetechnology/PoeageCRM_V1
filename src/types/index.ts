@@ -269,6 +269,9 @@ export interface AttendanceRecord {
   userId: string;
   userName: string;
   userEmail: string;
+  /** Set when HR records the day for a directory employee. */
+  employeeId?: string;
+  /** Empty for a day marked absent. */
   punchInTime: string;
   punchOutTime?: string;
   workingHours?: number;
@@ -280,6 +283,24 @@ export interface AttendanceRecord {
 }
 
 export type AttendanceStatus = "punched_in" | "punched_out" | "absent";
+
+// ─── Calendar ───────────────────────────────────────────
+export type EventType = "meeting" | "deadline" | "follow-up" | "review";
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  type: EventType;
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:MM */
+  time: string;
+  client: string;
+  assignee: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 // ─── Shared ─────────────────────────────────────────────
 export interface SelectOption {

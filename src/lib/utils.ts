@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { format, formatDistanceToNow } from 'date-fns'
+import { parseDate } from '@/lib/dates'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -10,12 +11,12 @@ export function formatDate(date: string | Date | { toDate: () => Date } | undefi
   if (!date) return '—'
   // Records written with serverTimestamp() come back as Firestore Timestamps.
   const value = typeof date === 'object' && 'toDate' in date ? date.toDate() : date
-  try { return format(new Date(value), 'MMM dd, yyyy') } catch { return '—' }
+  try { return format(typeof value === 'string' ? parseDate(value) : value, 'MMM dd, yyyy') } catch { return '—' }
 }
 
 export function formatDateShort(date: string | Date | undefined) {
   if (!date) return '—'
-  try { return format(new Date(date), 'MMM dd') } catch { return '—' }
+  try { return format(typeof date === 'string' ? parseDate(date) : date, 'MMM dd') } catch { return '—' }
 }
 
 export function timeAgo(date: string | Date | undefined) {
@@ -23,9 +24,9 @@ export function timeAgo(date: string | Date | undefined) {
   try { return formatDistanceToNow(new Date(date), { addSuffix: true }) } catch { return '—' }
 }
 
-export function formatCurrency(amount: number | undefined, currency = 'USD') {
-  if (amount == null) return '—'
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount)
+export function formatCurrency(amount: number | undefined, currency = 'INR') {
+  if (amount == null || Number.isNaN(amount)) return '—'
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(amount)
 }
 
 export function formatNumber(n: number) {
@@ -33,7 +34,7 @@ export function formatNumber(n: number) {
 }
 
 export function initials(name: string) {
-  return name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
+  return (name || '?').split(' ').filter(Boolean).map((n) => n[0]).join('').toUpperCase().slice(0, 2)
 }
 
 export function slugify(str: string) {

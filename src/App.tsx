@@ -60,17 +60,20 @@ function AuthObserver() {
   useEffect(() => {
     const unsub = authService.onAuthStateChange(async (fbUser) => {
       if (fbUser) {
+        // While an account is being created, the sign-up form sets the user itself;
+        // a half-written profile read here must not overwrite it.
+        const settingUp = authService.isAccountSetupInProgress()
         try {
           const profile = await authService.getProfile(fbUser.uid)
+          if (settingUp) return
           if (!profile) {
             setUser(null)
-            if (!authService.isAccountSetupInProgress()) {
-              navigate('/setup-workspace', { replace: true })
-            }
+            navigate('/setup-workspace', { replace: true })
             return
           }
           setUser(profile)
         } catch (e) {
+          if (settingUp) return
           setUser(null)
           if (fbUser.emailVerified) {
             toastError.current('Unable to load account', e instanceof Error ? e.message : 'Please try signing in again.')
