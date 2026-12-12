@@ -3,7 +3,12 @@
 import { auth } from '@/lib/firebase'
 import { useAuthStore } from '@/hooks/useAuthStore'
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001/api/v1').replace(/\/$/, '')
+// On the deployed site the API is on the same address. A localhost or placeholder
+// value only makes sense when the app itself is opened on this computer.
+const onThisPc = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+const configured: string | undefined = import.meta.env.VITE_API_BASE_URL
+const usable = configured && (onThisPc || !/localhost|127\.0\.0\.1|YOUR-BACKEND-URL/.test(configured))
+export const API_BASE = (usable ? configured : onThisPc ? 'http://localhost:3001/api/v1' : '/api/v1').replace(/\/$/, '')
 
 export class ApiError extends Error {
   constructor(

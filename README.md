@@ -149,11 +149,14 @@ src/
 
 ## Deployment
 
-### Vercel (recommended)
-```bash
-npm run build
-# Connect GitHub repo to Vercel, set env vars in Vercel dashboard
-```
+### Vercel (web app and API)
+
+Connect the GitHub repository to Vercel and leave **Root Directory** empty. `vercel.json` builds the web app and serves the API from `/api/v1` on the same address. Each push to `main` deploys.
+
+1. In Vercel, open **Settings → Environment Variables** and add `FIREBASE_SERVICE_ACCOUNT` with the whole content of the Firebase service-account key file. Redeploy.
+2. Create the database indexes: `firebase deploy --only firestore:indexes`.
+
+Background jobs (imports, emails, reminders) run after requests that change data, about once a minute while the app is in use, and once a day from a Vercel cron.
 
 ### Firebase Hosting
 ```bash

@@ -1,6 +1,37 @@
 {
+  "framework": "vite",
+  "installCommand": "npm ci && npm ci --prefix backend --include=dev",
+  "buildCommand": "npm run build && npm run build --prefix backend",
+  "outputDirectory": "dist",
+  "build": {
+    "env": {
+      "NODEJS_HELPERS": "0"
+    }
+  },
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 60,
+      "includeFiles": "backend/dist/**"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron",
+      "schedule": "30 2 * * *"
+    }
+  ],
   "rewrites": [
-    { "source": "/google-news/:path*", "destination": "https://news.google.com/:path*" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/google-news/:path*",
+      "destination": "https://news.google.com/:path*"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }

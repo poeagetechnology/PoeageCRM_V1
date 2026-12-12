@@ -44,6 +44,7 @@ backend/dist-test/
 backend/openapi.json
 *-debug.log
 .firebase/
+.vercel/
 
 # Never commit Google service-account keys
 *service-account*.json

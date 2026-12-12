@@ -89,7 +89,7 @@ export default function App() {
   return (
     <QueryClientProvider client={qc}>
       <ToastProvider>
-        <BrowserRouter>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AuthObserver />
           <Routes>
             <Route path="/signin" element={<SignInPage />} />
