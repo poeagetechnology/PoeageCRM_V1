@@ -62,7 +62,9 @@ html.dark {
     background-color: #f8fafc;
   }
   .btn-primary {
-    @apply bg-brand-500 hover:bg-brand-600 text-white font-medium px-4 py-2 rounded-lg
+    /* Not @apply text-white: that also copies the light-theme override and darkens the label. */
+    color: #fff;
+    @apply bg-brand-500 hover:bg-brand-600 font-medium px-4 py-2 rounded-lg
            transition-all duration-150 flex items-center gap-2 text-sm shadow-glow-blue
            active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
   }

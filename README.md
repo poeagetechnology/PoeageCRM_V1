@@ -59,6 +59,14 @@ firebase init firestore
 firebase deploy --only firestore:rules,firestore:indexes
 ```
 
+Publish the rules again whenever `firestore.rules` changes; deploying the web app does not publish them.
+
+Who can see what:
+
+- **Attendance:** everyone records their own. Admin and HR manage everyone's; finance can read it.
+- **Messages:** only the two people in a conversation can read it.
+- **Salaries and deduction rules:** admin, HR and finance.
+
 The included Firestore rules scope CRM records to a company workspace. Existing records from earlier versions that do not have a `workspaceId` will not be visible under these rules. Verify their ownership and migrate them before deploying the rules to an existing production database.
 
 ### Subscription behavior

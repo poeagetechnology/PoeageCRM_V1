@@ -182,7 +182,7 @@ export function MessagingPage() {
   }
 
   return (
-    <div className="flex flex-col h-full animate-in">
+    <div className="flex flex-col animate-in">
       <div className="page-header">
         <div>
           <h1 className="page-title">Messaging Hub</h1>

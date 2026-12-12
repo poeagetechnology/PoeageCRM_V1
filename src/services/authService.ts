@@ -23,6 +23,21 @@ const INVITABLE_ROLES: UserRole[] = ["project_manager", "team_lead", "sales_user
 const PENDING_INVITE_KEY = "poeagecrm-pending-invite";
 // In memory only, so a tab closed during sign-up cannot leave the app waiting forever.
 let accountSetupInProgress = false;
+// Signing in and the auth listener both load the profile; they must share one acceptance.
+let joining: Promise<User> | null = null;
+
+/** Refuses an invitation that the signed-in address cannot accept. */
+async function checkInvitation(invitation: SignUpInvite, email: string) {
+  const unusable = "This invitation is not for this email address, has expired or was already used. Ask for a new invitation.";
+  const snapshot = await getDoc(doc(db, "workspaces", invitation.workspaceId, "invites", invitation.inviteId)).catch((e) => {
+    // The rules show an open invitation only to the address it was sent to.
+    if (e?.code === "permission-denied") throw new Error(unusable);
+    throw e;
+  });
+  const invite = snapshot.data();
+  if (!invite || String(invite.email).toLowerCase() !== email) throw new Error(unusable);
+  if (!INVITABLE_ROLES.includes(invite.role as UserRole)) throw new Error("This invitation has an invalid access role.");
+}
 
 export const authService = {
   async sendPasswordReset(email: string) {
@@ -60,24 +75,7 @@ export const authService = {
     workspaceName: string,
     invitation?: SignUpInvite,
   ) {
-    if (invitation) {
-      const inviteSnap = await getDoc(doc(db, "workspaces", invitation.workspaceId, "invites", invitation.inviteId));
-      const invite = inviteSnap.data();
-      if (!inviteSnap.exists() || !invite) throw new Error("This invitation is no longer available.");
-      if (String(invite.email).toLowerCase() !== email.trim().toLowerCase()) {
-        throw new Error("This invitation was sent to a different email address.");
-      }
-      const expiry = invite.expiresAt instanceof Timestamp
-        ? invite.expiresAt.toMillis()
-        : new Date(String(invite.expiresAt)).getTime();
-      if (invite.status !== "pending" || expiry <= Date.now()) {
-        throw new Error("This invitation has expired or has already been used.");
-      }
-      if (!INVITABLE_ROLES.includes(invite.role as UserRole)) {
-        throw new Error("This invitation has an invalid access role.");
-      }
-      localStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(invitation));
-    }
+    if (invitation) localStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(invitation));
 
     const normalizedEmail = email.trim().toLowerCase();
     accountSetupInProgress = true;
@@ -90,6 +88,16 @@ export const authService = {
       throw e;
     }
     try {
+      if (invitation) {
+        try {
+          await checkInvitation(invitation, normalizedEmail);
+        } catch (e) {
+          // Without a usable invitation the new account would be stranded; remove it.
+          localStorage.removeItem(PENDING_INVITE_KEY);
+          await cred.user.delete().catch(() => undefined);
+          throw e;
+        }
+      }
       await updateProfile(cred.user, { displayName });
       if (invitation) {
         await sendEmailVerification(cred.user, {
@@ -126,7 +134,8 @@ export const authService = {
           localStorage.removeItem(PENDING_INVITE_KEY);
           throw new Error("The saved workspace invitation is invalid.");
         }
-        return await this.acceptInvitation(uid, invitation);
+        joining ??= this.acceptInvitation(uid, invitation).finally(() => { joining = null; });
+        return await joining;
       } catch (e) {
         // An account that already has a workspace must not be locked out by an invitation it cannot use.
         if (!profile?.workspaceId) throw e;
@@ -157,11 +166,15 @@ export const authService = {
     const profileRef = doc(db, "users", uid);
     const inviteRef = doc(db, "workspaces", invitation.workspaceId, "invites", invitation.inviteId);
     const memberRef = doc(db, "workspaces", invitation.workspaceId, "members", uid);
+    // Someone who has not joined yet is refused this read, so it stays outside the transaction.
+    const membership = await getDoc(memberRef).catch((e) => {
+      if (e?.code === "permission-denied") return null;
+      throw e;
+    });
     const user = await runTransaction(db, async (transaction) => {
-      const [profileSnap, inviteSnap, memberSnap] = await Promise.all([
+      const [profileSnap, inviteSnap] = await Promise.all([
         transaction.get(profileRef),
         transaction.get(inviteRef),
-        transaction.get(memberRef),
       ]);
       const existing = profileSnap.data() as User | undefined;
       if (existing?.workspaceId === invitation.workspaceId) return existing;
@@ -190,7 +203,7 @@ export const authService = {
         photoURL: existing?.photoURL,
         createdAt: existing?.createdAt || new Date().toISOString(),
       };
-      if (!memberSnap.exists()) {
+      if (!membership?.exists()) {
         transaction.set(memberRef, {
           userId: uid,
           role: newUser.role,
@@ -200,7 +213,7 @@ export const authService = {
           inviteId: invitation.inviteId,
           joinedAt: serverTimestamp(),
         });
-      } else if (memberSnap.data().role !== newUser.role) {
+      } else if (membership.data().role !== newUser.role) {
         throw new Error("You already have a different role in this workspace.");
       }
       transaction.update(inviteRef, {
